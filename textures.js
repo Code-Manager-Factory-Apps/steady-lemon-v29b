@@ -706,10 +706,10 @@ export function createSkinMaps(aniso = 8) {
       const warmVar = fbmTileable(u, v, 8, 3, 1607);
       const pore = hash2(x, y, 1609);
 
-      // Fair warm peach-beige skin matching the attached portrait (~#d6b29f)
-      const r = 214 + (blotch - 0.5) * 12 + (warmVar - 0.5) * 7 + (pore - 0.5) * 3.5;
-      const g = 178 + (blotch - 0.5) * 10 + (warmVar - 0.5) * 5 + (pore - 0.5) * 3;
-      const b = 160 + (blotch - 0.5) * 9 + (warmVar - 0.5) * 4 + (pore - 0.5) * 2.5;
+      // Warm light-olive fair skin matching the portrait (calibrated for PBR room lighting)
+      const r = 196 + (blotch - 0.5) * 11 + (warmVar - 0.5) * 6 + (pore - 0.5) * 3.5;
+      const g = 160 + (blotch - 0.5) * 9 + (warmVar - 0.5) * 5 + (pore - 0.5) * 3;
+      const b = 130 + (blotch - 0.5) * 8 + (warmVar - 0.5) * 4 + (pore - 0.5) * 2.5;
 
       const idx = (y * size + x) * 4;
       colImg.data[idx] = Math.min(255, Math.max(0, r));
@@ -722,8 +722,8 @@ export function createSkinMaps(aniso = 8) {
       bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bVal));
       bmpImg.data[idx + 3] = 255;
 
-      // Natural skin roughness (0.48 - 0.60)
-      const rVal = 136 + (blotch - 0.5) * 24 + (pore - 0.5) * 12;
+      // Natural skin roughness (0.56 - 0.68) so bright overhead lights don't wash skin out
+      const rVal = 156 + (blotch - 0.5) * 22 + (pore - 0.5) * 10;
       rghImg.data[idx] = rghImg.data[idx + 1] = rghImg.data[idx + 2] = Math.min(255, Math.max(96, rVal));
       rghImg.data[idx + 3] = 255;
     }
@@ -767,18 +767,18 @@ export function createHairMaps(aniso = 8) {
       const sheenBand = 0.5 + 0.5 * Math.sin(v * Math.PI * 2 + clump * 1.4);
       const fine = hash2(x, y, 1733);
 
-      // Rich warm dark-brown matching portrait (#3a261a to #6e4c34 — unmistakably dark brown, not black)
-      const t = strand * 0.56 + fineStrand * 0.24 + clump * 0.12 + sheenBand * 0.08;
-      const r = 42 + t * 68 + (fine - 0.5) * 7;
-      const g = 29 + t * 47 + (fine - 0.5) * 5;
-      const b = 22 + t * 35 + (fine - 0.5) * 4;
+      // Rich dark-brown matching portrait (#221913 to #4d3a2c — natural dark brown, not reddish, not black)
+      const t = strand * 0.54 + fineStrand * 0.28 + clump * 0.10 + sheenBand * 0.08;
+      const r = 30 + t * 48 + (fine - 0.5) * 6;
+      const g = 22 + t * 35 + (fine - 0.5) * 5;
+      const b = 17 + t * 26 + (fine - 0.5) * 4;
       const idx = (y * size + x) * 4;
-      colImg.data[idx] = Math.min(255, Math.max(20, r));
-      colImg.data[idx + 1] = Math.min(255, Math.max(14, g));
-      colImg.data[idx + 2] = Math.min(255, Math.max(11, b));
+      colImg.data[idx] = Math.min(255, Math.max(14, r));
+      colImg.data[idx + 1] = Math.min(255, Math.max(10, g));
+      colImg.data[idx + 2] = Math.min(255, Math.max(8, b));
       colImg.data[idx + 3] = 255;
 
-      const bVal = 20 + strand * 168 + fineStrand * 52 + (clump - 0.5) * 32;
+      const bVal = 36 + strand * 140 + fineStrand * 58 + (clump - 0.5) * 22;
       bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bVal));
       bmpImg.data[idx + 3] = 255;
     }
@@ -788,8 +788,163 @@ export function createHairMaps(aniso = 8) {
   bmpCtx.putImageData(bmpImg, 0, 0);
 
   return {
-    map: finalizeTex(colC, { repeat: [3.0, 2.5], srgb: true, maxAnisotropy: aniso }),
-    bumpMap: finalizeTex(bmpC, { repeat: [3.0, 2.5], srgb: false, maxAnisotropy: aniso }),
+    map: finalizeTex(colC, { repeat: [3.2, 2.4], srgb: true, maxAnisotropy: aniso }),
+    bumpMap: finalizeTex(bmpC, { repeat: [3.2, 2.4], srgb: false, maxAnisotropy: aniso }),
+  };
+}
+
+/**
+ * Calibrates the real portrait photo (`assets/portrait.jpg`) for PBR lighting on `portrait-face.glb`
+ * so the face preserves the man's exact likeness (eyes, brows, nose, mouth, moustache, dark beard)
+ * with warm light-olive fair skin tone and natural shading rather than washing out to white/pink.
+ */
+export function createPortraitFaceMaps(portraitImg, aniso = 8) {
+  const S = 1024;
+  const colC = document.createElement('canvas');
+  const rghC = document.createElement('canvas');
+  colC.width = rghC.width = S;
+  colC.height = rghC.height = S;
+
+  const ctx = colC.getContext('2d');
+  const rCtx = rghC.getContext('2d');
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(portraitImg, 0, 0, S, S);
+
+  const imgData = ctx.getImageData(0, 0, S, S);
+  const d = imgData.data;
+  const rImg = rCtx.createImageData(S, S);
+  const rd = rImg.data;
+
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i] / 255;
+    let g = d[i + 1] / 255;
+    let b = d[i + 2] / 255;
+
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    // Detect skin-tone pixels (brighter warm regions) vs dark beard/hair/eyes
+    const skinWeight = Math.max(0, Math.min(1, (luma - 0.32) / 0.42));
+
+    // Gently calibrate skin highlights from over-lit pale pink toward warm light-olive fair
+    // while keeping dark eyes, eyebrows, moustache, and beard crisp and rich
+    const toneScale = 1.0 - 0.16 * skinWeight;
+    r = Math.pow(r, 1.0 + 0.16 * skinWeight) * (toneScale * 1.01);
+    g = Math.pow(g, 1.0 + 0.15 * skinWeight) * (toneScale * 0.99);
+    b = Math.pow(b, 1.0 + 0.24 * skinWeight) * (toneScale * 0.89);
+
+    // Preserve natural contrast & dark-brown richness in eyes/brows/beard
+    if (luma < 0.36) {
+      const darkBoost = 0.92;
+      r *= darkBoost;
+      g *= darkBoost;
+      b *= darkBoost;
+    }
+
+    d[i] = Math.min(255, Math.max(0, Math.round(r * 255)));
+    d[i + 1] = Math.min(255, Math.max(0, Math.round(g * 255)));
+    d[i + 2] = Math.min(255, Math.max(0, Math.round(b * 255)));
+
+    // Higher roughness on beard/hair, softer satin on skin, lower roughness on dark eye pupils
+    const rough = luma < 0.22 ? 115 : luma < 0.45 ? 215 : 178;
+    rd[i] = rd[i + 1] = rd[i + 2] = rough;
+    rd[i + 3] = 255;
+  }
+
+  ctx.putImageData(imgData, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  const map = new THREE.CanvasTexture(colC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.flipY = false; // glTF UV convention matches portrait-face.glb
+  map.anisotropy = aniso;
+  map.needsUpdate = true;
+
+  const roughnessMap = new THREE.CanvasTexture(rghC);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
+  roughnessMap.flipY = false;
+  roughnessMap.anisotropy = aniso;
+  roughnessMap.needsUpdate = true;
+
+  return { map, roughnessMap };
+}
+
+/**
+ * Seamless cranium & jaw-underside texture backing the 3D face mesh:
+ * warm light-olive skin on temples/neck, short dark beard wrapping under the jaw/chin,
+ * and dark-brown scalp base on the upper/rear skull.
+ */
+export function createCraniumMaps(aniso = 8) {
+  const S = 512;
+  const colC = document.createElement('canvas');
+  const bmpC = document.createElement('canvas');
+  colC.width = bmpC.width = S;
+  colC.height = bmpC.height = S;
+
+  const ctx = colC.getContext('2d');
+  const bCtx = bmpC.getContext('2d');
+  const colImg = ctx.createImageData(S, S);
+  const bmpImg = bCtx.createImageData(S, S);
+
+  for (let y = 0; y < S; y++) {
+    const v = y / S; // 0 = top of skull, 1 = bottom of chin/neck
+    for (let x = 0; x < S; x++) {
+      const u = x / S; // 0.5 = front center (+Z), 0/1 = back (-Z)
+      const frontDist = Math.abs(u - 0.5) * 2; // 0 = front, 1 = back
+
+      const blotch = fbmTileable(u, v, 5, 3, 1901);
+      const pore = hash2(x, y, 1907);
+      const stubble = hash2(x * 2, y * 2, 1913);
+
+      // Base warm light-olive fair skin matching createSkinMaps
+      let r = 192 + (blotch - 0.5) * 10 + (pore - 0.5) * 4;
+      let g = 156 + (blotch - 0.5) * 8 + (pore - 0.5) * 3;
+      let b = 127 + (blotch - 0.5) * 7 + (pore - 0.5) * 3;
+      let bump = 128 + (pore - 0.5) * 28;
+
+      // Short dark beard wrapping cleanly along lower jawline, under-chin & sideburn transition
+      const jawY = Math.max(0, Math.min(1, (v - 0.54) / 0.14)) * (1 - Math.max(0, Math.min(1, (v - 0.86) / 0.12)));
+      const jawFront = 1 - Math.max(0, Math.min(1, (frontDist - 0.52) / 0.22));
+      const beardMask = jawY * jawFront;
+      if (beardMask > 0.01) {
+        const density = beardMask * (0.68 + 0.32 * stubble);
+        r = r * (1 - density) + 38 * density;
+        g = g * (1 - density) + 31 * density;
+        b = b * (1 - density) + 27 * density;
+        bump = bump * (1 - density) + (70 + stubble * 140) * density;
+      }
+
+      // Dark-brown hair base on upper & rear cranium so no pale scalp ever peeks through
+      const scalpCutoff = 0.34 + 0.34 * Math.pow(frontDist, 1.35);
+      const scalpMask = 1 - Math.max(0, Math.min(1, (v - scalpCutoff) / 0.09));
+      if (scalpMask > 0.01) {
+        const hairT = 0.5 + 0.5 * fbmTileable(u, v * 0.25, 36, 2, 1931);
+        const hr = 32 + hairT * 36;
+        const hg = 23 + hairT * 26;
+        const hb = 18 + hairT * 19;
+        r = r * (1 - scalpMask) + hr * scalpMask;
+        g = g * (1 - scalpMask) + hg * scalpMask;
+        b = b * (1 - scalpMask) + hb * scalpMask;
+        bump = bump * (1 - scalpMask) + (90 + hairT * 90) * scalpMask;
+      }
+
+      const idx = (y * S + x) * 4;
+      colImg.data[idx] = Math.min(255, Math.max(0, r));
+      colImg.data[idx + 1] = Math.min(255, Math.max(0, g));
+      colImg.data[idx + 2] = Math.min(255, Math.max(0, b));
+      colImg.data[idx + 3] = 255;
+
+      bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bump));
+      bmpImg.data[idx + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(colImg, 0, 0);
+  bCtx.putImageData(bmpImg, 0, 0);
+
+  return {
+    map: finalizeTex(colC, { repeat: [1, 1], srgb: true, maxAnisotropy: aniso }),
+    bumpMap: finalizeTex(bmpC, { repeat: [1, 1], srgb: false, maxAnisotropy: aniso }),
   };
 }
 
