@@ -519,76 +519,95 @@ function buildPortraitHair(mat) {
   const hairGroup = new THREE.Group();
   hairGroup.name = 'portraitHair';
 
-  const segU = 72;
-  const segV = 30;
+  const segU = 84;
+  const segV = 36;
+  // Centered on the anatomical cranium so the hair shell wraps the full crown, sides, occiput & nape
   const cx = 0.0;
-  const cz = -0.40;
+  const cy = 0.165;
+  const cz = -0.49;
   const positions = [];
   const uvs = [];
   const indices = [];
 
   for (let j = 0; j <= segV; j++) {
-    const v = j / segV; // 0 = crown apex, 1 = hairline / temple / sideburn / nape perimeter
+    const v = j / segV; // 0 = crown apex, 1 = hairline / temple / ear-arch / nape perimeter
     for (let i = 0; i <= segU; i++) {
       const u = i / segU;
       const az = (u - 0.5) * Math.PI * 2; // 0 = +Z front center, -PI/2 = viewer-left, +PI/2 = viewer-right, +-PI = back
       const sinA = Math.sin(az);
       const cosA = Math.cos(az);
 
-      // Perimeter Y profile fitted snugly to portrait-face.glb forehead (y=+0.50) & temples (y=+0.19)
-      let perimY;
+      // Polar angle extent thetaMax(az): 0 = top crown, PI/2 = equator, >PI/2 = lower occiput/nape
+      let thetaMax;
       if (cosA >= 0) {
         const frontW = Math.pow(cosA, 0.72);
         // Side-part lift on viewer's left (sinA ~ -0.48), sweeping lower toward viewer's right
-        const partNotch = Math.exp(-Math.pow((sinA + 0.48) / 0.28, 2)) * 0.095;
-        const rightSweep = THREE.MathUtils.clamp((sinA + 0.30) * 0.085, -0.02, 0.095);
-        const foreheadY = 0.465 + partNotch - rightSweep;
-        const sideY = 0.08;
-        perimY = THREE.MathUtils.lerp(sideY, foreheadY, frontW);
+        const partNotch = Math.exp(-Math.pow((sinA + 0.48) / 0.30, 2)) * 0.10;
+        const rightSweep = THREE.MathUtils.clamp((sinA + 0.28) * 0.11, -0.02, 0.12);
+        const foreheadTheta = 1.02 - partNotch + rightSweep;
+        const templeTheta = 1.62;
+        thetaMax = THREE.MathUtils.lerp(templeTheta, foreheadTheta, frontW);
       } else {
-        const backW = Math.pow(-cosA, 0.85);
-        const sideY = 0.08;
-        const napeY = -0.35;
-        perimY = THREE.MathUtils.lerp(sideY, napeY, backW);
+        const backW = Math.pow(-cosA, 0.70);
+        const sideBehindEarTheta = 1.88;
+        // Full coverage down the back of the head to a clean tapered nape hairline at the neck
+        const napeTheta = 2.54;
+        thetaMax = THREE.MathUtils.lerp(sideBehindEarTheta, napeTheta, backW);
       }
 
-      const crownY = 0.775;
-      const yBase = THREE.MathUtils.lerp(crownY, perimY, Math.pow(v, 1.15));
+      // Gentle arch right over the ears (located around sinA = +-1, cosA ~ +0.12) so ears stay clean
+      const earArch =
+        Math.exp(-Math.pow((Math.abs(sinA) - 0.98) / 0.12, 2)) *
+        Math.exp(-Math.pow((cosA - 0.12) / 0.24, 2));
+      thetaMax -= earArch * 0.24;
 
-      // Cranial ellipsoid radius hugging the skull & portrait-face.glb temples (rx ~ 0.465, front z ~ +0.16, back z ~ -0.94)
-      const sinTheta = Math.sin(Math.min(1, v * 0.96) * Math.PI * 0.53);
-      let rx = 0.478 * sinTheta;
-      let rz = (cosA > 0 ? 0.575 : 0.555) * sinTheta;
+      const theta = v * thetaMax;
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
 
-      // Subtle perimeter tuck so hairline meets the forehead & nape cleanly
-      const edgeTaper = 1 - 0.045 * THREE.MathUtils.smoothstep(v, 0.86, 1.0);
+      // Full cranial ellipsoid hugging outside the cranium on crown, both sides, and entire back
+      let rx = 0.482;
+      let ry = 0.575;
+      // Smoothly blend front vs back Z radius so front meets forehead and back fully envelops occiput
+      const frontBlend = THREE.MathUtils.smoothstep(cosA, -0.35, 0.55);
+      let rz = THREE.MathUtils.lerp(0.515, 0.655, frontBlend);
+
+      // Neat tapered haircut at the lower sides & nape so it blends smoothly onto the neck
+      const lowerBackMask = THREE.MathUtils.smoothstep(theta, 1.55, 2.50) * THREE.MathUtils.smoothstep(cosA, 0.25, -0.55);
+      rx *= 1 - 0.10 * lowerBackMask;
+      rz *= 1 - 0.09 * lowerBackMask;
+
+      // Subtle hairline perimeter tuck
+      const edgeTaper = 1 - 0.032 * THREE.MathUtils.smoothstep(v, 0.88, 1.0);
       rx *= edgeTaper;
       rz *= edgeTaper;
 
-      let x = cx + sinA * rx;
-      let z = cz + cosA * rz;
-      let y = yBase;
+      let x = cx + sinA * sinT * rx;
+      let y = cy + cosT * ry;
+      let z = cz + cosA * sinT * rz;
 
-      // Sculpted side-part groove along viewer-left (x ~ -0.22) on upper scalp
+      // Subtle sculpted side-part groove along viewer-left (x ~ -0.22) on upper front-crown
       const partDist = Math.abs(x - (-0.22));
-      const upperMask = THREE.MathUtils.smoothstep(y, 0.44, 0.68);
-      const partGroove = Math.exp(-Math.pow(partDist / 0.055, 2)) * upperMask * 0.035;
+      const upperMask = THREE.MathUtils.smoothstep(y, 0.48, 0.70) * THREE.MathUtils.smoothstep(cosA, -0.25, 0.35);
+      const partGroove = Math.exp(-Math.pow(partDist / 0.065, 2)) * upperMask * 0.018;
       y -= partGroove;
 
-      // Fuller asymmetric swept top volume rising to the right of the side part
-      const rightVol = THREE.MathUtils.smoothstep(x, -0.22, 0.08) * (1 - THREE.MathUtils.smoothstep(x, 0.24, 0.45));
-      const topVol = THREE.MathUtils.smoothstep(y, 0.42, 0.70) * (0.58 + 0.42 * Math.max(0, cosA));
-      y += rightVol * topVol * 0.072;
-      z += rightVol * topVol * Math.max(0, cosA) * 0.036;
+      // Fuller asymmetric swept top volume rising gently to the right of the side part
+      const rightVol = THREE.MathUtils.smoothstep(x, -0.22, 0.06) * (1 - THREE.MathUtils.smoothstep(x, 0.26, 0.46));
+      const topVol = THREE.MathUtils.smoothstep(y, 0.44, 0.72) * (0.52 + 0.48 * Math.max(0, cosA));
+      y += rightVol * topVol * 0.058;
+      z += rightVol * topVol * Math.max(0, cosA) * 0.032;
 
-      // Organic layered wave relief across strands
-      const wave = (Math.sin(az * 7 + v * 4.5) * 0.008 + Math.cos(az * 13 - v * 6.0) * 0.0045) * Math.sin(v * Math.PI);
+      // Organic layered wave relief across strands (crown, sides & back)
+      const wave =
+        (Math.sin(az * 7 + v * 4.5) * 0.007 + Math.cos(az * 13 - v * 6.0) * 0.004) *
+        Math.sin(v * Math.PI);
       x += sinA * wave;
       z += cosA * wave;
-      y += wave * 0.55;
+      y += wave * 0.5;
 
       positions.push(x, y, z);
-      uvs.push(u * 2.4, v * 1.4);
+      uvs.push(u * 2.6, v * 1.6);
 
       if (j < segV && i < segU) {
         const a = j * (segU + 1) + i;
@@ -651,16 +670,16 @@ function buildPortraitHair(mat) {
   // Viewer-left side locks combing neatly down from the side part along the left temple & sideburn
   const leftSideLocks = [
     [
-      [-0.26, 0.58, -0.04, 0.038, 0.028],
-      [-0.38, 0.47, -0.09, 0.054, 0.036],
-      [-0.45, 0.32, -0.16, 0.054, 0.036],
+      [-0.24, 0.62, -0.02, 0.044, 0.030],
+      [-0.37, 0.49, -0.08, 0.058, 0.038],
+      [-0.45, 0.33, -0.16, 0.056, 0.038],
       [-0.45, 0.14, -0.24, 0.044, 0.030],
       [-0.43, -0.04, -0.30, 0.028, 0.020],
     ],
     [
-      [-0.27, 0.66, -0.22, 0.044, 0.032],
-      [-0.41, 0.53, -0.26, 0.060, 0.040],
-      [-0.47, 0.35, -0.32, 0.060, 0.040],
+      [-0.26, 0.67, -0.22, 0.048, 0.034],
+      [-0.41, 0.53, -0.26, 0.062, 0.042],
+      [-0.47, 0.35, -0.32, 0.062, 0.042],
       [-0.46, 0.15, -0.36, 0.046, 0.034],
       [-0.42, -0.02, -0.37, 0.028, 0.022],
     ],
@@ -682,7 +701,32 @@ function buildPortraitHair(mat) {
     ],
   ];
 
-  for (const lock of [...sweptLocks, ...leftSideLocks, ...rightSideLocks]) {
+  // Sculpted crown-to-back layered hair locks so the rear silhouette looks natural and full
+  const backLocks = [
+    [
+      [-0.14, 0.72, -0.52, 0.060, 0.034],
+      [-0.22, 0.56, -0.82, 0.072, 0.042],
+      [-0.24, 0.30, -0.95, 0.070, 0.042],
+      [-0.20, 0.02, -0.92, 0.056, 0.036],
+      [-0.14, -0.22, -0.78, 0.038, 0.026],
+    ],
+    [
+      [0.02, 0.73, -0.54, 0.068, 0.036],
+      [0.03, 0.56, -0.86, 0.078, 0.044],
+      [0.02, 0.29, -0.99, 0.076, 0.044],
+      [0.01, 0.01, -0.95, 0.060, 0.038],
+      [0.0, -0.24, -0.80, 0.040, 0.028],
+    ],
+    [
+      [0.18, 0.70, -0.50, 0.060, 0.034],
+      [0.26, 0.54, -0.80, 0.070, 0.042],
+      [0.27, 0.28, -0.93, 0.068, 0.040],
+      [0.22, 0.01, -0.89, 0.054, 0.034],
+      [0.15, -0.22, -0.76, 0.036, 0.026],
+    ],
+  ];
+
+  for (const lock of [...sweptLocks, ...leftSideLocks, ...rightSideLocks, ...backLocks]) {
     sculpt(hairGroup, lock, mat, 16);
   }
 
@@ -697,8 +741,8 @@ headGroup.position.set(0.004, 1.342, 0.040);
 headGroup.rotation.x = -0.11; // Level gaze straight forward toward laptops/room
 person.add(headGroup);
 
-// 1. Solid anatomical cranium (back & sides of skull cleanly tucked behind the MediaPipe face mask — zero poke-through)
-const cranium = oval(headGroup, skinMat, [0.0, 0.16, -0.51], [0.428, 0.495, 0.435]);
+// 1. Solid anatomical cranium (cleanly tucked inside the hair shell & behind the MediaPipe face mask — zero poke-through)
+const cranium = oval(headGroup, skinMat, [0.0, 0.145, -0.495], [0.415, 0.480, 0.415]);
 cranium.name = 'cranium';
 
 // 2. Sculpted jaw & under-chin beard connector sealing the lower face smoothly into the neck
@@ -876,32 +920,49 @@ loader.load('assets/portrait-face.glb', ({ scene: faceScene }) => {
 });
 
 // --- 5. Warm Interior Meeting Room Lighting + Cool Dusk Window Fill ---
-const hemiLight = new THREE.HemisphereLight(0xfff4e2, 0xcabca8, 0.95);
+const hemiLight = new THREE.HemisphereLight(0xfff4e2, 0xcabca8, 0.78);
 scene.add(hemiLight);
 
-const keyLight = new THREE.DirectionalLight(0xffeed4, 1.35);
-keyLight.position.set(1.4, 2.85, 2.1);
-keyLight.target.position.set(-1.3, 0.75, 0.1);
+// Soft directional interior fill sweeping gently across the furniture toward the blinds & window wall
+const keyLight = new THREE.DirectionalLight(0xffeed4, 1.15);
+keyLight.position.set(1.55, 2.55, 2.55);
+keyLight.target.position.set(-0.75, 1.05, -1.65);
 keyLight.castShadow = true;
 keyLight.shadow.mapSize.set(2048, 2048);
 keyLight.shadow.camera.near = 0.4;
-keyLight.shadow.camera.far = 14.0;
-keyLight.shadow.camera.left = -4.8;
-keyLight.shadow.camera.right = 4.8;
+keyLight.shadow.camera.far = 15.0;
+keyLight.shadow.camera.left = -5.2;
+keyLight.shadow.camera.right = 5.2;
 keyLight.shadow.camera.top = 4.6;
 keyLight.shadow.camera.bottom = -4.6;
 keyLight.shadow.bias = -0.00035;
-keyLight.shadow.normalBias = 0.016;
+keyLight.shadow.normalBias = 0.018;
+keyLight.shadow.radius = 4.5;
 scene.add(keyLight);
 scene.add(keyLight.target);
 
+// Pendant-zone interior spot light projecting soft silhouettes of pendants, chairs, table props, plants & seated man
+// onto the grey roller blinds, window frames and transparent window shadow-catcher
+const windowShadowSpot = new THREE.SpotLight(0xffecd2, 7.5, 13.5, Math.PI * 0.40, 0.76, 1.15);
+windowShadowSpot.position.set(-0.65, 2.02, 2.45);
+windowShadowSpot.target.position.set(0.05, 1.68, -3.4);
+windowShadowSpot.castShadow = true;
+windowShadowSpot.shadow.mapSize.set(2048, 2048);
+windowShadowSpot.shadow.camera.near = 0.5;
+windowShadowSpot.shadow.camera.far = 12.0;
+windowShadowSpot.shadow.bias = -0.00025;
+windowShadowSpot.shadow.normalBias = 0.018;
+windowShadowSpot.shadow.radius = 5.5;
+scene.add(windowShadowSpot);
+scene.add(windowShadowSpot.target);
+
 // Warm pendant light pool over the long table & seated man
-const ceilingLight = new THREE.PointLight(0xffebd0, 3.2, 8.5, 1.5);
+const ceilingLight = new THREE.PointLight(0xffebd0, 2.4, 8.0, 1.5);
 ceilingLight.position.set(-1.55, 2.15, 0.65);
 scene.add(ceilingLight);
 
 // Second warm pendant/ceiling fill over the far half of the long table & round table
-const fillLight = new THREE.PointLight(0xffe9cc, 2.4, 9.0, 1.5);
+const fillLight = new THREE.PointLight(0xffe9cc, 1.85, 8.5, 1.5);
 fillLight.position.set(1.25, 2.45, -0.55);
 scene.add(fillLight);
 
@@ -967,6 +1028,7 @@ btnLight.onclick = () => {
   warm = !warm;
   scene.environment = warm ? warmEnv : daylightEnv;
   keyLight.color.setHex(warm ? 0xffeed4 : 0xe4f0ff);
+  windowShadowSpot.color.setHex(warm ? 0xffecd2 : 0xe8f2ff);
   hemiLight.color.setHex(warm ? 0xfff4e2 : 0xe4f0ff);
   hemiLight.groundColor.setHex(warm ? 0xcabca8 : 0xc2ccd8);
   ceilingLight.color.setHex(warm ? 0xffebd0 : 0xeef6ff);

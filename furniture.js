@@ -752,5 +752,12 @@ export function buildFurniture(scene, _loader, _onUpdate, maxAnisotropy = 8) {
   fgRightPlant.position.set(2.55, 0, 3.05);
   furnGroup.add(fgRightPlant);
 
+  // Ensure all furniture, chairs, laptops, props & plants cast soft interior shadows
+  furnGroup.traverse((obj) => {
+    if (obj.isMesh && obj.material && !obj.material.isMeshBasicMaterial) {
+      obj.castShadow = true;
+    }
+  });
+
   return { shadowTight };
 }

@@ -59,11 +59,13 @@ function buildPendantLamp(cordLength, glowMat, metalMat) {
   // Ceiling canopy
   const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.062, 0.028, 20), metalMat);
   canopy.position.y = -0.014;
+  canopy.castShadow = true;
   g.add(canopy);
 
   // Suspension cord
   const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, cordLength, 10), metalMat);
   cord.position.y = -cordLength / 2;
+  cord.castShadow = true;
   g.add(cord);
 
   const fixtureY = -cordLength;
@@ -71,16 +73,19 @@ function buildPendantLamp(cordLength, glowMat, metalMat) {
   // Black upper metal collar & cap
   const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.056, 0.065, 22), metalMat);
   topCap.position.y = fixtureY - 0.032;
+  topCap.castShadow = true;
   g.add(topCap);
 
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.006, 10, 24), metalMat);
   ring.rotation.x = Math.PI / 2;
   ring.position.y = fixtureY - 0.072;
+  ring.castShadow = true;
   g.add(ring);
 
   // Inner frosted glowing cylinder
   const innerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.24, 22), glowMat);
   innerCore.position.y = fixtureY - 0.185;
+  innerCore.castShadow = true;
   g.add(innerCore);
 
   // Outer clear/smoked glass cylinder
@@ -464,15 +469,18 @@ export function buildRoom(scene, maxAnisotropy = 8) {
   // Top & bottom perimeter frame rails
   const winTopRail = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.08, 0.09), blackMetalMat);
   winTopRail.position.set(winStartX + winW / 2, h - 0.04, 0);
+  winTopRail.receiveShadow = true;
   winGroup.add(winTopRail);
 
   const winBotRail = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.07, 0.09), blackMetalMat);
   winBotRail.position.set(winStartX + winW / 2, 0.035, 0);
+  winBotRail.receiveShadow = true;
   winGroup.add(winBotRail);
 
   // Mid horizontal transom bar (matching photo)
   const midTransom = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.055, 0.075), blackMetalMat);
   midTransom.position.set(winStartX + winW / 2, 1.18, 0);
+  midTransom.receiveShadow = true;
   winGroup.add(midTransom);
 
   // 5 vertical mullions dividing into 4 wide bays
@@ -483,6 +491,7 @@ export function buildRoom(scene, maxAnisotropy = 8) {
     const mullion = new THREE.Mesh(new THREE.BoxGeometry(mW, h, 0.09), blackMetalMat);
     mullion.position.set(mx, h / 2, 0);
     mullion.castShadow = true;
+    mullion.receiveShadow = true;
     winGroup.add(mullion);
   }
 
@@ -501,6 +510,19 @@ export function buildRoom(scene, maxAnisotropy = 8) {
   const winGlass = new THREE.Mesh(new THREE.PlaneGeometry(winW - 0.06, h - 0.08), winGlassMat);
   winGlass.position.set(winStartX + winW / 2, h / 2, -0.02);
   winGroup.add(winGlass);
+
+  // Transparent shadow-catching veil on the interior face of the window glazing
+  // Projects soft interior object shadows onto the window area while keeping the glass clear & non-reflective
+  const winShadowCatcherMat = new THREE.ShadowMaterial({
+    color: 0x0b1018,
+    opacity: 0.24,
+    transparent: true,
+    depthWrite: false,
+  });
+  const winShadowCatcher = new THREE.Mesh(new THREE.PlaneGeometry(winW - 0.06, h - 0.08), winShadowCatcherMat);
+  winShadowCatcher.position.set(winStartX + winW / 2, h / 2, 0.012);
+  winShadowCatcher.receiveShadow = true;
+  winGroup.add(winShadowCatcher);
 
   // Grey roller blinds partly lowered on top half (left bay slightly higher, right bays lower like photo)
   const blindMat = new THREE.MeshStandardMaterial({
@@ -524,6 +546,8 @@ export function buildRoom(scene, maxAnisotropy = 8) {
     const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, bw, 14), blindBarMat);
     roller.rotation.z = Math.PI / 2;
     roller.position.set(bx, h - 0.09, 0.06);
+    roller.castShadow = true;
+    roller.receiveShadow = true;
     winGroup.add(roller);
 
     // Blind fabric sheet
@@ -536,6 +560,8 @@ export function buildRoom(scene, maxAnisotropy = 8) {
     // Bottom weight hem bar
     const hem = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.024, 0.018), blindBarMat);
     hem.position.set(bx, h - 0.09 - b.drop, 0.062);
+    hem.castShadow = true;
+    hem.receiveShadow = true;
     winGroup.add(hem);
   }
 
@@ -721,6 +747,7 @@ export function buildRoom(scene, maxAnisotropy = 8) {
   ceilingGroup.add(trackGroup);
 
   const trackBar = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.032, 0.038), blackMetalMat);
+  trackBar.castShadow = true;
   trackGroup.add(trackBar);
 
   for (const [sx, aimX, aimZ] of [
@@ -731,6 +758,7 @@ export function buildRoom(scene, maxAnisotropy = 8) {
   ]) {
     const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 8), blackMetalMat);
     stem.position.set(sx, -0.04, 0);
+    stem.castShadow = true;
     trackGroup.add(stem);
 
     const spot = new THREE.Group();
@@ -738,6 +766,7 @@ export function buildRoom(scene, maxAnisotropy = 8) {
     spot.rotation.set(aimZ, aimX, 0);
     const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.11, 16), blackMetalMat);
     housing.rotation.x = Math.PI / 2;
+    housing.castShadow = true;
     spot.add(housing);
     const lens = new THREE.Mesh(new THREE.CircleGeometry(0.03, 14), diffuserMat);
     lens.position.z = 0.056;
