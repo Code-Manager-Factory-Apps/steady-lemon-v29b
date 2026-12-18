@@ -1,529 +1,827 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { buildRoom } from './room.js';
+import { buildFurniture } from './furniture.js';
+import {
+  createRoomEnvironment,
+  createPoloFabricMaps,
+  createTrousersFabricMaps,
+  createSkinMaps,
+  createHairMaps,
+  createEyeTexture,
+  createRefinedHeadMaps,
+} from './textures.js';
 
-    import * as THREE from 'three';
-    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-    import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+let redraw = true;
+THREE.DefaultLoadingManager.onLoad = () => { redraw = true; };
 
-    let redraw=true;
-    THREE.DefaultLoadingManager.onLoad=()=>{redraw=true};
-    const container = document.getElementById('canvas-wrap');
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x393c40);
+const container = document.getElementById('canvas-wrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x36393e);
 
-    const camera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.05, 40);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    container.appendChild(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(42, container.clientWidth / container.clientHeight, 0.05, 40);
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(container.clientWidth, container.clientHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.06;
+container.appendChild(renderer.domElement);
 
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.addEventListener('change',()=>{redraw=true});
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.06;
-    controls.minDistance = 0.65;
-    controls.maxDistance = 18;
-    controls.maxPolarAngle = Math.PI * 0.94;
+const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
 
-    // --- Procedural Textures ---
-    function makeTileTexture() {
-      const c = document.createElement('canvas');
-      c.width = 512; c.height = 512;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#e5dfd4';
-      ctx.fillRect(0, 0, 512, 512);
-      // Subtle ceramic speckle
-      for (let i = 0; i < 2400; i++) {
-        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(140,128,112,0.05)';
-        ctx.fillRect(Math.random() * 512, Math.random() * 512, 3, 3);
+// Synthesized interior office PMREM environments for Warm & Daylight modes
+const warmEnv = createRoomEnvironment(renderer, true);
+const daylightEnv = createRoomEnvironment(renderer, false);
+scene.environment = warmEnv;
+scene.environmentIntensity = 0.72;
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.addEventListener('change', () => { redraw = true; });
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 0.55;
+controls.maxDistance = 18;
+controls.maxPolarAngle = Math.PI * 0.94;
+
+const loader = new GLTFLoader();
+const texLoader = new THREE.TextureLoader();
+
+// --- 1. Realistic Textured Room Shell ---
+const {
+  ceilingGroup,
+  diffuserMat,
+  ceilingGlowMat,
+} = buildRoom(scene, maxAnisotropy);
+
+// --- 2. Realistic Office Furniture & Props ---
+const { shadowTight } = buildFurniture(
+  scene,
+  loader,
+  () => { redraw = true; },
+  maxAnisotropy
+);
+
+// --- 3. Seated Person (Navy Polo with Crest, Dark Trousers, Fair Portrait Face) ---
+const person = new THREE.Group();
+person.name = 'personGroup';
+person.position.set(0, 0, -0.13);
+scene.add(person);
+
+const vec = (a) => new THREE.Vector3(...a);
+
+function surface(group, geometry, mat) {
+  const m = new THREE.Mesh(geometry, mat);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  group.add(m);
+  return m;
+}
+
+function oval(group, mat, center, radii) {
+  const m = surface(group, new THREE.SphereGeometry(1, 32, 24), mat);
+  m.position.set(...center);
+  m.scale.set(...radii);
+  return m;
+}
+
+// Smooth elliptical lofting along anatomical splines
+function sculpt(group, sections, mat, n = 48) {
+  const centers = sections.map((s) => vec(s.slice(0, 3)));
+  const path = new THREE.CatmullRomCurve3(centers, false, 'centripetal');
+  const profile = new THREE.CatmullRomCurve3(
+    sections.map((s, i) => vec([s[3], s[4], i * 0.1])),
+    false,
+    'catmullrom',
+    0.35
+  );
+  const vertices = [];
+  const indices = [];
+  const uv = [];
+  const rows = (sections.length - 1) * 5;
+  for (let j = 0; j <= rows; j++) {
+    const t = j / rows;
+    const c = path.getPoint(t);
+    const axis = path.getTangent(t).normalize();
+    const r = profile.getPoint(t);
+    const refAxis = Math.abs(axis.x) > 0.92 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    const b = new THREE.Vector3().crossVectors(refAxis, axis).normalize();
+    const a = new THREE.Vector3().crossVectors(axis, b).normalize();
+    for (let i = 0; i < n; i++) {
+      const ang = (i * 2 * Math.PI) / n;
+      const p = c.clone()
+        .addScaledVector(a, r.x * Math.cos(ang))
+        .addScaledVector(b, r.y * Math.sin(ang));
+      vertices.push(p.x, p.y, p.z);
+      uv.push(i / n, t);
+      if (j < rows) {
+        const k = j * n + i;
+        const l = j * n + ((i + 1) % n);
+        indices.push(k, k + n, l, l, k + n, l + n);
       }
-      ctx.strokeStyle = '#c5bdb0';
-      ctx.lineWidth = 4;
-      ctx.strokeRect(2, 2, 508, 508);
-      const tex = new THREE.CanvasTexture(c);
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.repeat.set(9, 8);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
     }
+  }
+  for (let i = 1; i < n - 1; i++) {
+    indices.push(0, i, i + 1, rows * n, rows * n + i + 1, rows * n + i);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return surface(group, g, mat);
+}
 
-    function makeWoodTexture(base = '#9a6537', grain = '#7a4b24') {
-      const c = document.createElement('canvas');
-      c.width = 256; c.height = 256;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = base;
-      ctx.fillRect(0, 0, 256, 256);
-      ctx.strokeStyle = grain;
-      ctx.globalAlpha = 0.25;
-      for (let y = 0; y < 256; y += 5) {
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.bezierCurveTo(85, y + Math.sin(y * 0.1) * 4, 170, y - Math.cos(y * 0.1) * 4, 256, y);
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-      }
-      const tex = new THREE.CanvasTexture(c);
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    }
+// PBR Materials for clothing & skin
+const poloMaps = createPoloFabricMaps(maxAnisotropy);
+const trousersMaps = createTrousersFabricMaps(maxAnisotropy);
+const skinMaps = createSkinMaps(maxAnisotropy);
+const hairMaps = createHairMaps(maxAnisotropy);
 
-    function makeUmbrellaTexture() {
-      const c = document.createElement('canvas');
-      c.width = 256; c.height = 512;
-      const ctx = c.getContext('2d');
-      ctx.fillStyle = '#f3f6fa';
-      ctx.fillRect(0, 0, 256, 512);
-      ctx.fillStyle = '#1e4a96';
-      ctx.fillRect(0, 0, 128, 512);
-      ctx.save();
-      ctx.translate(185, 256);
-      ctx.rotate(Math.PI / 2);
-      ctx.fillStyle = '#1e3a6e';
-      ctx.font = 'bold 28px Inter, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('PHARMACY', 0, 0);
-      ctx.restore();
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      return tex;
-    }
+const poloSleeveMat = new THREE.MeshPhysicalMaterial({
+  map: poloMaps.map,
+  bumpMap: poloMaps.bumpMap,
+  bumpScale: 0.004,
+  roughnessMap: poloMaps.roughnessMap,
+  roughness: 0.92,
+  metalness: 0.0,
+  sheen: 0.32,
+  sheenRoughness: 0.85,
+  sheenColor: new THREE.Color(0x525a76),
+  envMapIntensity: 0.45,
+});
 
-    // --- Materials ---
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xefe9de, roughness: 0.88, metalness: 0.0 });
-    const ceilingMat = new THREE.MeshStandardMaterial({ color: 0xf7f4ee, roughness: 0.92 });
-    const floorMat = new THREE.MeshStandardMaterial({ map: makeTileTexture(), roughness: 0.35, metalness: 0.04 });
-    const woodMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture(), roughness: 0.45, metalness: 0.05 });
-    const skirtingMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture('#7c5230', '#5c3a1e'), roughness: 0.55 });
-    const cushionMat = new THREE.MeshStandardMaterial({ color: 0xbcb9b3, roughness: 0.88 });
-    const blackPlasticMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.42, metalness: 0.12 });
-    const meshBackMat = new THREE.MeshStandardMaterial({ color: 0x181a1f, roughness: 0.82 });
-    const deskMat = new THREE.MeshStandardMaterial({ color: 0x2c2f34, roughness: 0.38, metalness: 0.08 });
-    const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0xdbe7e8, roughness: 0.08, metalness: 0.05, transmission: 0.65, transparent: true, opacity: 0.72
-    });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xd4b5a7, roughness: 0.62 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x342a22, roughness: 0.80 });
-    const poloMat = new THREE.MeshStandardMaterial({ color: 0x34394d, roughness: 0.82 });
-    const trousersMat = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.78 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x18191d, roughness: 0.48 });
+const poloCollarMat = new THREE.MeshPhysicalMaterial({
+  map: poloMaps.map,
+  bumpMap: poloMaps.bumpMap,
+  bumpScale: 0.0045,
+  roughnessMap: poloMaps.roughnessMap,
+  color: 0xe6e8f0,
+  roughness: 0.90,
+  sheen: 0.34,
+  sheenRoughness: 0.82,
+  sheenColor: new THREE.Color(0x565f7d),
+  envMapIntensity: 0.45,
+});
 
-    // --- Room Shell (Closed 4.6m x 4.0m x 2.75m room) ---
-    const roomW = 4.6, roomD = 4.0, roomH = 2.75;
-    const roomGroup = new THREE.Group();
-    scene.add(roomGroup);
+const trousersMat = new THREE.MeshPhysicalMaterial({
+  map: trousersMaps.map,
+  bumpMap: trousersMaps.bumpMap,
+  bumpScale: 0.004,
+  roughness: 0.86,
+  metalness: 0.0,
+  sheen: 0.2,
+  sheenRoughness: 0.85,
+  sheenColor: new THREE.Color(0x464952),
+  envMapIntensity: 0.42,
+});
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    roomGroup.add(floor);
+const shoeMat = new THREE.MeshPhysicalMaterial({
+  color: 0x181a1f,
+  roughness: 0.38,
+  metalness: 0.06,
+  clearcoat: 0.32,
+  clearcoatRoughness: 0.28,
+});
 
-    const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(roomW, roomD), ceilingMat);
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.y = roomH;
-    roomGroup.add(ceiling);
+const skinMat = new THREE.MeshPhysicalMaterial({
+  map: skinMaps.map,
+  bumpMap: skinMaps.bumpMap,
+  bumpScale: 0.0022,
+  roughnessMap: skinMaps.roughnessMap,
+  roughness: 1.0,
+  metalness: 0.0,
+  sheen: 0.16,
+  sheenRoughness: 0.72,
+  sheenColor: new THREE.Color(0xf2d4c4),
+  envMapIntensity: 0.55,
+});
 
-    // Recessed LED ceiling panel
-    const lightPanel = new THREE.Mesh(
-      new RoundedBoxGeometry(1.1, 0.03, 0.55),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff7e8, emissiveIntensity: 1.4 })
+const nailMat = new THREE.MeshPhysicalMaterial({
+  color: 0xe4cac0,
+  roughness: 0.36,
+  clearcoat: 0.45,
+  clearcoatRoughness: 0.22,
+});
+
+// Torso with photo-mapped navy polo (preserves chest MW crest, placket, buttons & fabric folds)
+const torso = sculpt(
+  person,
+  [
+    [0, 0.53, 0, 0.17, 0.12],
+    [0, 0.58, 0.008, 0.247, 0.165],
+    [0, 0.603, 0.014, 0.257, 0.17],
+    [0, 0.622, 0.008, 0.25, 0.164],
+    [0, 0.65, 0.016, 0.248, 0.17],
+    [0, 0.68, 0.007, 0.244, 0.165],
+    [0, 0.72, 0.01, 0.238, 0.163],
+    [0, 0.8, -0.01, 0.229, 0.157],
+    [0, 0.925, -0.024, 0.244, 0.16],
+    [0, 1.035, -0.028, 0.264, 0.152],
+    [0, 1.102, -0.034, 0.248, 0.136],
+    [0, 1.142, -0.03, 0.172, 0.102],
+    [0, 1.174, -0.028, 0.095, 0.080],
+  ],
+  poloSleeveMat
+);
+
+const shirtTexture = texLoader.load('assets/polo.jpg', () => { redraw = true; });
+shirtTexture.colorSpace = THREE.SRGBColorSpace;
+shirtTexture.anisotropy = maxAnisotropy;
+
+const sourceRows = [
+  [0.53, 875, 575, 276],
+  [0.58, 847, 575, 285],
+  [0.65, 733, 570, 274],
+  [0.8, 546, 565, 278],
+  [0.93, 350, 569, 274],
+  [1.035, 188, 567, 282],
+  [1.105, 103, 569, 259],
+  [1.145, 56, 568, 166],
+  [1.18, 26, 568, 92],
+];
+const posAttr = torso.geometry.attributes.position;
+const uvAttr = torso.geometry.attributes.uv;
+for (let i = 0; i < posAttr.count; i++) {
+  const y = posAttr.getY(i);
+  const j = Math.max(1, sourceRows.findIndex((r) => r[0] >= y));
+  const a = sourceRows[j - 1];
+  const b = sourceRows[j];
+  const t = THREE.MathUtils.clamp((y - a[0]) / (b[0] - a[0]), 0, 1);
+  const x = Math.cos(((i % 48) / 48) * 2 * Math.PI);
+  const v = THREE.MathUtils.lerp(a[1], b[1], t);
+  const back = Math.sin(((i % 48) / 48) * 2 * Math.PI) < 0;
+  uvAttr.setXY(
+    i,
+    (back ? 460 + x * 70 : THREE.MathUtils.lerp(a[2], b[2], t) + x * THREE.MathUtils.lerp(a[3], b[3], t)) / 1280,
+    1 - (back ? 380 + (1.15 - y) * 500 : v) / 939
+  );
+}
+torso.material = new THREE.MeshPhysicalMaterial({
+  map: shirtTexture,
+  bumpMap: poloMaps.bumpMap,
+  bumpScale: 0.0028,
+  roughness: 0.92,
+  metalness: 0.0,
+  sheen: 0.28,
+  sheenRoughness: 0.85,
+  sheenColor: new THREE.Color(0x525a76),
+  envMapIntensity: 0.45,
+});
+
+// Seamless Anatomical Neck Bridge (joins head's jaw/neck base cleanly inside the polo collar)
+sculpt(
+  person,
+  [
+    [0.002, 1.132, -0.032, 0.078, 0.072],
+    [0.002, 1.168, -0.034, 0.068, 0.066],
+    [0.003, 1.204, -0.038, 0.064, 0.064],
+    [0.004, 1.238, -0.044, 0.063, 0.065],
+  ],
+  skinMat,
+  36
+);
+
+// 3D Folded Navy Polo Collar (back stand + left/right folded collar lapels) — eliminates any neck/collar seam!
+const backCollarPts = [];
+for (let i = 0; i <= 24; i++) {
+  const a = -0.78 * Math.PI + (i / 24) * (1.56 * Math.PI); // wraps back & sides, opens at front V-placket
+  const rx = 0.088;
+  const rz = 0.082;
+  const x = Math.sin(a) * rx;
+  const z = -0.031 - Math.cos(a) * rz;
+  const y = 1.174 + Math.cos(a) * 0.011;
+  backCollarPts.push(new THREE.Vector3(x, y, z));
+}
+const collarCurve = new THREE.CatmullRomCurve3(backCollarPts, false);
+const collarStand = surface(
+  person,
+  new THREE.TubeGeometry(collarCurve, 36, 0.017, 12, false),
+  poloCollarMat
+);
+collarStand.scale.set(1, 1.28, 1);
+collarStand.position.y = -0.326; // keep centered after Y scale
+
+// Left & right folded polo collar flaps resting naturally on the clavicle
+for (const side of [-1, 1]) {
+  const flapPts = [
+    new THREE.Vector3(side * 0.034, 1.162, 0.046),
+    new THREE.Vector3(side * 0.082, 1.158, 0.034),
+    new THREE.Vector3(side * 0.104, 1.166, -0.008),
+    new THREE.Vector3(side * 0.088, 1.178, -0.062),
+  ];
+  const flapCurve = new THREE.CatmullRomCurve3(flapPts);
+  const flap = surface(
+    person,
+    new THREE.TubeGeometry(flapCurve, 20, 0.014, 10, false),
+    poloCollarMat
+  );
+  flap.scale.set(1, 0.62, 1);
+  flap.position.y = 0.443;
+}
+
+// Limbs, Continuous Sleeves (NO ball-joint shoulder caps, NO dark hem rings), Legs & Realistic Hands
+for (const h of [-1, 1]) {
+  const s = (rows) => rows.map(([x, ...rest]) => [x * h, ...rest]);
+
+  // Seated legs in dark charcoal twill trousers
+  sculpt(
+    person,
+    s([
+      [0.095, 0.535, 0, 0.107, 0.116],
+      [0.126, 0.563, 0.12, 0.124, 0.105],
+      [0.14, 0.563, 0.25, 0.111, 0.095],
+      [0.15, 0.541, 0.366, 0.092, 0.088],
+      [0.15, 0.498, 0.405, 0.084, 0.085],
+      [0.151, 0.411, 0.409, 0.071, 0.071],
+      [0.148, 0.29, 0.389, 0.072, 0.077],
+      [0.149, 0.172, 0.39, 0.056, 0.06],
+      [0.148, 0.078, 0.405, 0.055, 0.057],
+    ]),
+    trousersMat
+  );
+
+  // Dark formal shoe + floor contact shadow
+  oval(person, shoeMat, [h * 0.148, 0.052, 0.455], [0.068, 0.052, 0.124]);
+  const shoeShadow = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.24, 0.34),
+    new THREE.MeshBasicMaterial({ map: shadowTight, transparent: true, opacity: 0.72, depthWrite: false })
+  );
+  shoeShadow.rotation.x = -Math.PI / 2;
+  shoeShadow.position.set(h * 0.148, 0.0024, 0.455);
+  person.add(shoeShadow);
+
+  // Smooth continuous bare arm from inside sleeve down to wrist (fair warm skin)
+  sculpt(
+    person,
+    s([
+      [0.242, 1.072, -0.032, 0.060, 0.064],
+      [0.269, 1.008, -0.015, 0.065, 0.069],
+      [0.291, 0.917, 0.001, 0.068, 0.068],
+      [0.315, 0.827, 0.035, 0.062, 0.065],
+      [0.326, 0.778, 0.078, 0.060, 0.060],
+      [0.313, 0.756, 0.129, 0.064, 0.062],
+      [0.286, 0.722, 0.213, 0.052, 0.049],
+      [0.243, 0.683, 0.292, 0.034, 0.033],
+      [0.229, 0.673, 0.315, 0.035, 0.027],
+    ]),
+    skinMat
+  );
+
+  // Continuous, anatomically sloped polo sleeve — NO ball-joint shoulder spheres, NO dark hem ring!
+  sculpt(
+    person,
+    s([
+      [0.145, 1.112, -0.030, 0.068, 0.098],
+      [0.196, 1.096, -0.028, 0.084, 0.106],
+      [0.244, 1.056, -0.020, 0.086, 0.104],
+      [0.276, 0.988, -0.011, 0.082, 0.089],
+      [0.290, 0.936, -0.002, 0.078, 0.083],
+      [0.293, 0.919, 0.001, 0.075, 0.079],
+    ]),
+    poloSleeveMat
+  );
+
+  // Palm resting naturally on the thigh
+  sculpt(
+    person,
+    s([
+      [0.244, 0.684, 0.29, 0.03, 0.025],
+      [0.229, 0.673, 0.314, 0.037, 0.026],
+      [0.21, 0.66, 0.342, 0.045, 0.025],
+      [0.195, 0.647, 0.365, 0.044, 0.021],
+      [0.19, 0.641, 0.375, 0.038, 0.016],
+    ]),
+    skinMat
+  );
+
+  // 4 Articulated fingers with gentle curvature & natural fingernails
+  for (let i = 0; i < 4; i++) {
+    const x = 0.162 + i * 0.020;
+    const len = [0.075, 0.082, 0.077, 0.061][i];
+    const nail = oval(person, nailMat, [h * (x - 0.016), 0.605, 0.379 + len], [0.006, 0.0025, 0.007]);
+    nail.rotation.x = 0.65;
+    sculpt(
+      person,
+      s([
+        [x + 0.01, 0.649, 0.357, 0.012, 0.014],
+        [x, 0.641, 0.377, 0.011, 0.013],
+        [x - 0.011, 0.626, 0.38 + len * 0.46, 0.01, 0.011],
+        [x - 0.016, 0.608, 0.38 + len * 0.82, 0.009, 0.009],
+        [x - 0.017, 0.599, 0.38 + len, 0.006, 0.007],
+        [x - 0.017, 0.597, 0.383 + len, 0.001, 0.001],
+      ]),
+      skinMat,
+      16
     );
-    lightPanel.position.set(0, roomH - 0.015, 0.1);
-    roomGroup.add(lightPanel);
+  }
 
-    function addWall(w, h, x, y, z, ry) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMat);
-      m.position.set(x, y, z);
-      m.rotation.y = ry;
-      m.receiveShadow = true;
-      roomGroup.add(m);
-      // Skirting board
-      const sk = new THREE.Mesh(new RoundedBoxGeometry(w, 0.1, 0.02), skirtingMat);
-      sk.position.set(x, 0.05, z);
-      sk.rotation.y = ry;
-      sk.translateZ(0.01);
-      sk.receiveShadow = true;
-      roomGroup.add(sk);
+  // Thumb resting inward on thigh with fingernail
+  sculpt(
+    person,
+    s([
+      [0.196, 0.667, 0.322, 0.021, 0.019],
+      [0.177, 0.664, 0.332, 0.018, 0.016],
+      [0.149, 0.655, 0.349, 0.013, 0.012],
+      [0.139, 0.648, 0.36, 0.011, 0.01],
+      [0.136, 0.647, 0.364, 0.003, 0.003],
+    ]),
+    skinMat,
+    20
+  );
+  const thumbNail = oval(person, nailMat, [h * 0.140, 0.653, 0.362], [0.006, 0.0022, 0.007]);
+  thumbNail.rotation.set(0.3, -h * 0.4, 0);
+}
+
+// --- 4. Portrait Head, Glossy Eyes & Swept Dark Brown Hair ---
+const imageReady = (url) =>
+  new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = url;
+  });
+
+const eyeTex = createEyeTexture(maxAnisotropy);
+const eyeMat = new THREE.MeshPhysicalMaterial({
+  map: eyeTex,
+  roughness: 0.07,
+  metalness: 0.0,
+  clearcoat: 1.0,
+  clearcoatRoughness: 0.04,
+  envMapIntensity: 1.35,
+  side: THREE.DoubleSide,
+});
+
+const hairMat = new THREE.MeshPhysicalMaterial({
+  map: hairMaps.map,
+  bumpMap: hairMaps.bumpMap,
+  bumpScale: 0.014,
+  roughness: 0.68,
+  metalness: 0.02,
+  sheen: 0.28,
+  sheenRoughness: 0.62,
+  sheenColor: new THREE.Color(0x6b503c),
+  envMapIntensity: 0.6,
+});
+
+Promise.all([
+  new Promise((resolve, reject) => loader.load('assets/head.glb', resolve, undefined, reject)),
+  imageReady('assets/head-color.jpg'),
+]).then(([{ scene: model }, headImg]) => {
+  const headMaps = createRefinedHeadMaps(headImg, maxAnisotropy);
+  const headMat = new THREE.MeshPhysicalMaterial({
+    map: headMaps.map,
+    bumpMap: headMaps.bumpMap,
+    bumpScale: 0.0032,
+    roughnessMap: headMaps.roughnessMap,
+    roughness: 1.0,
+    metalness: 0.0,
+    sheen: 0.15,
+    sheenRoughness: 0.72,
+    sheenColor: new THREE.Color(0xf2d4c4),
+    envMapIntensity: 0.52,
+  });
+
+  model.traverse((o) => {
+    if (o.isMesh && o.name === 'LeePerrySmith') {
+      const p = o.geometry.attributes.position;
+      // Gently taper lower neck inside the polo collar without creating a harsh pinched seam
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i);
+        const blend = THREE.MathUtils.smoothstep(-y, 1.55, 3.85);
+        p.setXYZ(i, p.getX(i) * (1 - 0.34 * blend), y, p.getZ(i) * (1 - 0.22 * blend));
+      }
+      o.geometry.computeVertexNormals();
+      o.material = headMat;
+      o.castShadow = true;
+      o.receiveShadow = true;
     }
+  });
 
-    addWall(roomW, roomH, 0, roomH / 2, -roomD / 2, 0);              // Back wall
-    addWall(roomW, roomH, 0, roomH / 2, roomD / 2, Math.PI);         // Front wall
-    addWall(roomD, roomH, -roomW / 2, roomH / 2, 0, Math.PI / 2);    // Left wall
-    addWall(roomD, roomH, roomW / 2, roomH / 2, 0, -Math.PI / 2);    // Right wall
+  new THREE.FileLoader().setResponseType('json').load('assets/eyes.json', (parts) => {
+    for (const part of parts) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(part.uv, 2));
+      g.setIndex(part.indices);
+      g.computeVertexNormals();
+      surface(model, g, eyeMat);
+    }
+    redraw = true;
+  });
 
-    // Office door on left wall for realism
-    const door = new THREE.Mesh(new RoundedBoxGeometry(0.04, 2.08, 0.88), woodMat);
-    door.position.set(-roomW / 2 + 0.02, 1.04, 0.85);
-    roomGroup.add(door);
-
-    // --- Carved Wooden Armchair / Bench behind the person ---
-    const bench = new THREE.Group();
-    bench.position.set(0.47, 0, -1.05);
-    bench.scale.x = 0.81;
-    scene.add(bench);
-
-    // Seat frame
-    const benchFrame = new THREE.Mesh(new RoundedBoxGeometry(1.38, 0.1, 0.62), woodMat);
-    benchFrame.position.set(0, 0.42, 0);
-    benchFrame.castShadow = true; benchFrame.receiveShadow = true;
-    bench.add(benchFrame);
-
-    // Grey seat cushion
-    const benchCushion = new THREE.Mesh(new RoundedBoxGeometry(1.3, 0.11, 0.58), cushionMat);
-    benchCushion.position.set(0, 0.52, 0.01);
-    benchCushion.castShadow = true; benchCushion.receiveShadow = true;
-    bench.add(benchCushion);
-
-    // 4 wooden legs
-    [[-0.63, -0.26], [0.63, -0.26], [-0.63, 0.26], [0.63, 0.26]].forEach(([lx, lz]) => {
-      const leg = new THREE.Mesh(new RoundedBoxGeometry(0.07, 0.44, 0.07), woodMat);
-      leg.position.set(lx, 0.22, lz);
-      leg.castShadow = true;
-      bench.add(leg);
-    });
-
-    // Curved wooden side arms + backrest
-    const benchBack = new THREE.Mesh(new RoundedBoxGeometry(1.36, 0.34, 0.06), woodMat);
-    benchBack.position.set(0, 0.7, -0.28);
-    benchBack.castShadow = true;
-    bench.add(benchBack);
-
-    const loader = new GLTFLoader();
-    loader.load('assets/carved-arm.glb', ({scene: model}) => {
-      for (const x of [-.65,.65]) {
-        const part=model.clone();part.rotation.set(Math.PI/2,-Math.PI/2,0,'YXZ');
-        part.position.x=x;part.traverse(m=>{if(m.isMesh){m.material=woodMat;m.castShadow=true}});bench.add(part);
+  loader.load('assets/hair.glb', ({ scene: hairModel }) => {
+    hairModel.traverse((h) => {
+      if (h.isMesh) {
+        h.material = hairMat;
+        h.castShadow = true;
+        h.receiveShadow = true;
       }
     });
-    // --- Side Table with Glass Top (Right side) ---
-    const sideTable = new THREE.Group();
-    sideTable.position.set(1.38, 0, -0.75);
-    scene.add(sideTable);
+    // Seat hair shell snugly on the scalp so the front sweep meets the feathered hairline cleanly
+    hairModel.position.set(0, -0.06, 0.03);
+    model.add(hairModel);
+    redraw = true;
+  });
 
-    for(const x of [-.29,.29]) {
-      const rail = new THREE.Mesh(new RoundedBoxGeometry(.035,.035,.56),blackPlasticMat);
-      rail.position.set(x,.563,0);sideTable.add(rail);
+  model.scale.setScalar(0.053);
+  model.position.set(0.004, 1.258, -0.048);
+  person.add(model);
+  redraw = true;
+});
+
+// --- 5. Soft Architectural Office Lighting ---
+const hemiLight = new THREE.HemisphereLight(0xfff7ea, 0xd8cab8, 1.15);
+scene.add(hemiLight);
+
+const keyLight = new THREE.DirectionalLight(0xfff2dc, 1.45);
+keyLight.position.set(0.85, 2.58, 1.35);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(2048, 2048);
+keyLight.shadow.camera.near = 0.4;
+keyLight.shadow.camera.far = 9.0;
+keyLight.shadow.camera.left = -2.8;
+keyLight.shadow.camera.right = 2.8;
+keyLight.shadow.camera.top = 2.8;
+keyLight.shadow.camera.bottom = -2.8;
+keyLight.shadow.bias = -0.00035;
+keyLight.shadow.normalBias = 0.015;
+scene.add(keyLight);
+
+// Soft overhead LED ceiling panel glow light
+const ceilingLight = new THREE.PointLight(0xfff4e2, 2.2, 7.5, 1.6);
+ceilingLight.position.set(0.02, 2.56, 0.08);
+scene.add(ceilingLight);
+
+// Gentle front-left fill bounce (keeps face, collar & hands softly modelled)
+const fillLight = new THREE.PointLight(0xfff1dc, 0.85, 8.0, 1.5);
+fillLight.position.set(-1.25, 1.95, 1.05);
+scene.add(fillLight);
+
+// --- 6. Calibrated Photographic Relief for Photo Angle ---
+const refAspect = 1280 / 939;
+const photoPos = vec([0.045, 1.14, 1.19]);
+const photoLook = vec([0.045, 0.919, -0.08]);
+const photoCamera = new THREE.PerspectiveCamera(33, refAspect, 0.025, 40);
+photoCamera.position.copy(photoPos);
+photoCamera.lookAt(photoLook);
+photoCamera.updateMatrixWorld();
+
+const relief = new THREE.Group();
+scene.add(relief);
+const reliefMats = [];
+
+function makeRelief(depth, img, foreground) {
+  const w = 256;
+  const h = 188;
+  const c = document.createElement('canvas');
+  c.width = w + 1;
+  c.height = h + 1;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(depth, 0, 0, w + 1, h + 1);
+  const values = ctx.getImageData(0, 0, w + 1, h + 1).data;
+  const points = [];
+  const uv = [];
+  const triangles = [];
+  const dir = new THREE.Vector3();
+  photoCamera.getWorldDirection(dir);
+  for (let y = 0; y <= h; y++) {
+    for (let x = 0; x <= w; x++) {
+      const i = y * (w + 1) + x;
+      const u = x / w;
+      const v = y / h;
+      const ray = vec([u * 2 - 1, 1 - v * 2, 0.5]).unproject(photoCamera).sub(photoPos).normalize();
+      const d = (2.65 - (values[i * 4] / 255) * 1.72) - (foreground ? 0.001 : 0);
+      const point = ray.multiplyScalar(d / ray.dot(dir)).add(photoPos);
+      points.push(...point.toArray());
+      uv.push(u, 1 - v);
+      if (x < w && y < h) triangles.push(i, i + w + 1, i + 1, i + 1, i + w + 1, i + w + 2);
     }
-    for(const z of [-.26,.26]) {
-      const rail = new THREE.Mesh(new RoundedBoxGeometry(.62,.035,.035),blackPlasticMat);
-      rail.position.set(0,.563,z);sideTable.add(rail);
-    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(triangles);
+  g.computeVertexNormals();
+  const map = new THREE.Texture(img);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.needsUpdate = true;
+  const mat = new THREE.MeshBasicMaterial({
+    map,
+    toneMapped: false,
+    transparent: true,
+    alphaTest: foreground ? 0.02 : 0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(g, mat);
+  mesh.renderOrder = foreground ? 101 : 100;
+  mesh.frustumCulled = false;
+  mat.depthTest = false;
+  relief.add(mesh);
+  reliefMats.push(mat);
+}
 
-    const glassTop = new THREE.Mesh(new RoundedBoxGeometry(0.58, 0.015, 0.52), glassMat);
-    glassTop.position.y = 0.585;
-    sideTable.add(glassTop);
+// Track all non-relief scene objects so Photo Angle swaps cleanly
+const originalObjects = scene.children.filter((o) => o !== relief && !o.isLight);
 
-    [[-0.28, -0.24], [0.28, -0.24], [-0.28, 0.24], [0.28, 0.24]].forEach(([lx, lz]) => {
-      const l = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.56, 12), blackPlasticMat);
-      l.position.set(lx, 0.28, lz);
-      l.castShadow = true;
-      sideTable.add(l);
-    });
+// --- 7. Camera Presets, Toggles & UI Wiring ---
+let active = 'photo';
+let warm = true;
+let locked = true;
+let transition = null;
 
-    // --- Folded Blue-and-White Umbrella leaning at far right ---
-    const umbrella = new THREE.Group();
-    umbrella.position.set(1.026, 0.51, -0.57);
-    umbrella.rotation.z = -0.115;
-    umbrella.rotation.x = 0.06;
-    const umbBody = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.032, 0.052, 0.88, 16),
-      new THREE.MeshStandardMaterial({ map: makeUmbrellaTexture(), roughness: 0.55 })
-    );
-    umbBody.castShadow = true;
-    umbrella.add(umbBody);
-    const umbHandle = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.011, 10, 18, Math.PI), blackPlasticMat);
-    umbHandle.position.set(0.04, 0.44, 0);
-    umbrella.add(umbHandle);
-    const umbTip = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.004, 0.08, 8), blackPlasticMat);
-    umbTip.position.y = -0.47;
-    umbrella.add(umbTip);
-    scene.add(umbrella);
+const names = {
+  photo: 'Photo Angle',
+  quarter: '3/4 Room',
+  side: 'Side View',
+  rear: 'Rear View',
+  person: 'Person Close-Up',
+  top: 'Top-Down',
+};
 
-    // --- Floor Cables (right side near bench leg) ---
-    const cableCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.58, 0.008, -0.92),
-      new THREE.Vector3(0.75, 0.008, -1.05),
-      new THREE.Vector3(0.92, 0.008, -0.95),
-      new THREE.Vector3(1.14, 0.008, -1.18),
-      new THREE.Vector3(1.42, 0.008, -1.35)
-    ]);
-    const cable = new THREE.Mesh(new THREE.TubeGeometry(cableCurve, 32, 0.008, 8, false), blackPlasticMat);
-    scene.add(cable);
+const presets = {
+  photo: [photoPos, photoLook, 33],
+  quarter: [vec([5, 4.35, 6.35]), vec([0, 1.13, 0]), 39],
+  side: [vec([-8.1, 3.55, 1.1]), vec([0, 1.18, 0]), 38],
+  rear: [vec([1.25, 3.8, -8.25]), vec([0, 1.13, 0]), 39],
+  person: [vec([0.28, 1.31, 1.44]), vec([0, 0.99, -0.06]), 38],
+  top: [vec([0, 9, 0.001]), vec([0, 0.6, 0]), 34],
+};
 
-    // --- Foreground Office Desk (dark tabletop visible at bottom-right in photo) ---
-    const desk = new THREE.Group();
-    desk.position.set(0.65, 0, 1.16);desk.rotation.y=.065;
-    scene.add(desk);
+const btnCeiling = document.querySelector('#btn-ceiling');
+const btnLight = document.querySelector('#btn-light');
+const btnOrbit = document.querySelector('#btn-orbit');
+const stage = document.querySelector('#stage');
 
-    const deskTop = new THREE.Mesh(new RoundedBoxGeometry(1.55, 0.045, 0.72), deskMat);
-    deskTop.position.y = 0.74;
-    deskTop.castShadow = true; deskTop.receiveShadow = true;
-    desk.add(deskTop);
+function setCeiling(closed) {
+  redraw = true;
+  ceilingGroup.visible = closed;
+  document.querySelector('#ceilingstate').textContent = closed ? 'Closed' : 'Cutaway';
+  btnCeiling.querySelector('i').classList.toggle('on', closed);
+  btnCeiling.setAttribute('aria-pressed', String(closed));
+}
 
-    [[-0.72, -0.3], [0.72, -0.3], [-0.72, 0.3], [0.72, 0.3]].forEach(([lx, lz]) => {
-      const dl = new THREE.Mesh(new RoundedBoxGeometry(0.05, 0.74, 0.05), blackPlasticMat);
-      dl.position.set(lx, 0.37, lz);
-      dl.castShadow = true;
-      desk.add(dl);
-    });
+let preferredCeiling = true;
+btnCeiling.onclick = () => {
+  preferredCeiling = !ceilingGroup.visible;
+  setCeiling(preferredCeiling);
+};
 
-    // --- Black Office Chair ---
-    const chair = new THREE.Group();
-    chair.position.set(0, 0, -0.15);
-    scene.add(chair);
+btnLight.onclick = () => {
+  redraw = true;
+  warm = !warm;
+  scene.environment = warm ? warmEnv : daylightEnv;
+  keyLight.color.setHex(warm ? 0xfff2dc : 0xe2eeff);
+  hemiLight.color.setHex(warm ? 0xfff7ea : 0xe4f0ff);
+  hemiLight.groundColor.setHex(warm ? 0xd8cab8 : 0xc8d0dc);
+  ceilingLight.color.setHex(warm ? 0xfff4e2 : 0xeef6ff);
+  fillLight.color.setHex(warm ? 0xfff1dc : 0xf0f6ff);
+  diffuserMat.emissive.setHex(warm ? 0xfff3dc : 0xe8f3ff);
+  ceilingGlowMat.color.setHex(warm ? 0xffffff : 0xdcecff);
+  reliefMats.forEach((m) => m.color.setHex(warm ? 0xfffcf8 : 0xeaf3ff));
+  document.querySelector('#lightstate').textContent = warm ? 'Warm' : 'Daylight';
+  btnLight.querySelector('i').classList.toggle('on', warm);
+  btnLight.setAttribute('aria-pressed', String(warm));
+};
 
-    // 5-star caster base
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.34, 16), blackPlasticMat);
-    hub.position.y = 0.25;
-    chair.add(hub);
+function fit(preset) {
+  const [pos, look, fov] = presets[preset];
+  const aspect = stage.clientWidth / stage.clientHeight;
+  const minimum = preset === 'photo' ? refAspect : preset === 'person' ? 0.9 : 1.55;
+  const actual = THREE.MathUtils.radToDeg(
+    2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(fov / 2)) * Math.max(1, minimum / aspect))
+  );
+  return { pos, look, fov: actual };
+}
 
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      const spoke = new THREE.Mesh(new RoundedBoxGeometry(0.32, 0.032, 0.04), blackPlasticMat);
-      spoke.position.set(Math.cos(a) * 0.16, 0.071, Math.sin(a) * 0.16);
-      spoke.rotation.y = -a;
-      chair.add(spoke);
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 12), blackPlasticMat);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.position.set(Math.cos(a) * 0.3, 0.028, Math.sin(a) * 0.3);
-      chair.add(wheel);
-    }
+function orbit(on) {
+  controls.autoRotate = on;
+  controls.autoRotateSpeed = 1;
+  btnOrbit.classList.toggle('active', on);
+  btnOrbit.setAttribute('aria-pressed', String(on));
+}
 
-    const seat = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.08, 0.5), meshBackMat);
-    seat.position.y = 0.46;
-    seat.castShadow = true; seat.receiveShadow = true;
-    chair.add(seat);
+function setPreset(name, instant = false) {
+  active = name;
+  locked = true;
+  orbit(false);
+  setCeiling(name === 'top' ? false : preferredCeiling);
+  const p = fit(name);
+  transition = instant
+    ? null
+    : { ...p, start: performance.now(), from: camera.position.clone(), focus: controls.target.clone(), f: camera.fov };
+  if (instant) {
+    camera.position.copy(p.pos);
+    controls.target.copy(p.look);
+    camera.fov = p.fov;
+    camera.updateProjectionMatrix();
+    controls.update();
+  }
+  document.querySelectorAll('[data-cam]').forEach((b) => {
+    b.classList.toggle('active', b.dataset.cam === name);
+    b.setAttribute('aria-pressed', String(b.dataset.cam === name));
+  });
+  document.querySelector('#viewname').textContent = names[name];
+}
 
-    const backrest = new THREE.Mesh(new RoundedBoxGeometry(0.48, 0.56, 0.05), meshBackMat);
-    backrest.position.set(0, 0.78, -0.24);
-    backrest.rotation.x = -0.08;
-    backrest.castShadow = true;
-    chair.add(backrest);
+function free() {
+  locked = false;
+  transition = null;
+  document.querySelector('#viewname').textContent = 'Free orbit';
+  document.querySelectorAll('[data-cam]').forEach((b) => {
+    b.classList.remove('active');
+    b.setAttribute('aria-pressed', 'false');
+  });
+}
 
-    // Curved armrests
-    [-0.29, 0.29].forEach((ax) => {
-      const armPost = new THREE.Mesh(new RoundedBoxGeometry(0.04, 0.24, 0.05), blackPlasticMat);
-      armPost.position.set(ax, 0.58, -0.05);
-      chair.add(armPost);
-      const armPad = new THREE.Mesh(new RoundedBoxGeometry(0.06, 0.035, 0.34), blackPlasticMat);
-      armPad.position.set(ax, 0.7, 0.02);
-      armPad.castShadow = true;
-      chair.add(armPad);
-    });
+controls.addEventListener('start', free);
+btnOrbit.onclick = () => {
+  free();
+  orbit(!controls.autoRotate);
+};
+document.querySelectorAll('[data-cam]').forEach((b) => {
+  b.onclick = () => setPreset(b.dataset.cam);
+});
+document.querySelector('#btn-ref').onclick = (e) => {
+  const el = document.querySelector('#ref-card');
+  el.hidden = !el.hidden;
+  e.currentTarget.setAttribute('aria-pressed', String(!el.hidden));
+};
 
-    // --- Seated Person (Complete 3D Human Figure) ---
-    const person = new THREE.Group();
-    person.position.set(0, 0, -0.13);
-    scene.add(person);
+const dialog = document.querySelector('#refdialog');
+document.querySelector('#expandref').onclick = () => dialog.showModal();
+document.querySelector('#closeref').onclick = () => dialog.close();
+dialog.onclick = (e) => {
+  if (e.target === dialog) dialog.close();
+};
+document.querySelector('#fullscreen').onclick = async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else await document.querySelector('.view').requestFullscreen();
+};
 
-    const vec = a=>new THREE.Vector3(...a);
-    function surface(group,geometry,mat) {
-      const m=new THREE.Mesh(geometry,mat);m.castShadow=true;m.receiveShadow=true;group.add(m);return m;
-    }
-    function oval(group,mat,center,radii) {
-      const m=surface(group,new THREE.SphereGeometry(1,36,28),mat);
-      m.position.set(...center);m.scale.set(...radii);return m;
-    }
-    // Elliptical sections interpolate along each limb, including the elbow and wrist.
-    function sculpt(group,sections,mat,n=48) {
-      const centers=sections.map(s=>vec(s.slice(0,3)));
-      const path=new THREE.CatmullRomCurve3(centers,false,'centripetal');
-      const profile=new THREE.CatmullRomCurve3(sections.map((s,i)=>vec([s[3],s[4],i*.1])),false,'catmullrom',.35);
-      const vertices=[],indices=[],uv=[];const rows=(sections.length-1)*5;
-      for(let j=0;j<=rows;j++) {
-        const t=j/rows,c=path.getPoint(t),axis=path.getTangent(t).normalize(),r=profile.getPoint(t);
-        const b=new THREE.Vector3().crossVectors(new THREE.Vector3(1,0,0),axis).normalize();
-        const a=new THREE.Vector3().crossVectors(axis,b).normalize();
-        for(let i=0;i<n;i++) {
-          const ang=i*2*Math.PI/n;
-          const p=c.clone().addScaledVector(a,r.x*Math.cos(ang)).addScaledVector(b,r.y*Math.sin(ang));
-          vertices.push(p.x,p.y,p.z);uv.push(i/n,t);
-          if(j<rows){let k=j*n+i,l=j*n+(i+1)%n;indices.push(k,k+n,l,l,k+n,l+n)}
-        }
-      }
-      for(let i=1;i<n-1;i++){indices.push(0,i,i+1,rows*n,rows*n+i+1,rows*n+i)}
-      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-      g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(indices);g.computeVertexNormals();return surface(group,g,mat);
-    }
-    const cloth=new THREE.MeshStandardMaterial({color:0x33394d,roughness:.96});
-    skinMat.color.setHex(0xd4b5a7);
-    const torso=sculpt(person,[[0,.53,0,.17,.12],[0,.58,.008,.247,.165],[0,.603,.014,.257,.17],[0,.622,.008,.25,.164],[0,.65,.016,.248,.17],[0,.68,.007,.244,.165],[0,.72,.01,.238,.163],[0,.8,-.01,.229,.157],[0,.925,-.024,.244,.16],[0,1.035,-.028,.262,.15],[0,1.105,-.034,.254,.138],[0,1.145,-.03,.185,.103],[0,1.18,-.026,.091,.076]],poloMat);
+for (const [id, k] of [['zoomin', 0.84], ['zoomout', 1.19]]) {
+  document.querySelector('#' + id).onclick = () => {
+    locked = false;
+    transition = null;
+    const offset = camera.position.clone().sub(controls.target);
+    offset.setLength(THREE.MathUtils.clamp(offset.length() * k, controls.minDistance, controls.maxDistance));
+    camera.position.copy(controls.target).add(offset);
+    controls.update();
+  };
+}
 
-    // Fit the photograph's fabric to the full torso. Front UVs track the
-    // shoulder, chest and waist widths independently to preserve clothing folds.
-    const shirtTexture=new THREE.TextureLoader().load('assets/polo.jpg');
-    shirtTexture.colorSpace=THREE.SRGBColorSpace;
-    const sourceRows=[[.53,875,575,276],[.58,847,575,285],[.65,733,570,274],[.8,546,565,278],[.93,350,569,274],[1.035,188,567,282],[1.105,103,569,259],[1.145,56,568,166],[1.18,26,568,92]];
-    const posAttr=torso.geometry.attributes.position,uvAttr=torso.geometry.attributes.uv;
-    for(let i=0;i<posAttr.count;i++){
-      const y=posAttr.getY(i),j=Math.max(1,sourceRows.findIndex(r=>r[0]>=y)),a=sourceRows[j-1],b=sourceRows[j],t=THREE.MathUtils.clamp((y-a[0])/(b[0]-a[0]),0,1);
-      const x=Math.cos((i%48)/48*2*Math.PI),v=THREE.MathUtils.lerp(a[1],b[1],t);
-      const back=Math.sin((i%48)/48*2*Math.PI)<0;
-      uvAttr.setXY(i,(back?460+x*70:THREE.MathUtils.lerp(a[2],b[2],t)+x*THREE.MathUtils.lerp(a[3],b[3],t))/1280,1-(back?380+(1.15-y)*500:v)/939);
-    }
-    torso.material=new THREE.MeshStandardMaterial({map:shirtTexture,roughness:.96});
-    for(const h of [-1,1]) {
-      oval(person,poloMat,[.212*h,1.065,-.028],[.088,.083,.101]);
-      const s=(rows)=>rows.map(([x,...rest])=>[x*h,...rest]);
-      sculpt(person,s([[.095,.535,0,.107,.116],[.126,.563,.12,.124,.105],[.14,.563,.25,.111,.095],[.15,.541,.366,.092,.088],[.15,.498,.405,.084,.085],[.151,.411,.409,.071,.071],[.148,.29,.389,.072,.077],[.149,.172,.39,.056,.06],[.148,.078,.405,.055,.057]]),trousersMat);
-      oval(person,shoeMat,[h*.148,.052,.455],[.068,.052,.124]);
-      sculpt(person,s([[.242,1.079,-.034,.060,.064],[.269,1.01,-.015,.066,.070],[.291,.917,.001,.070,.069],[.315,.827,.035,.062,.066],[.326,.778,.078,.061,.061],[.313,.756,.129,.065,.063],[.286,.722,.213,.053,.05],[.243,.683,.292,.034,.033],[.229,.673,.315,.035,.027]]),skinMat);
-      sculpt(person,s([[.167,1.108,-.028,.055,.089],[.210,1.095,-.028,.076,.101],[.248,1.054,-.02,.084,.104],[.277,.984,-.012,.084,.09],[.291,.934,-.002,.08,.085],[.293,.924,0,.081,.084]]),poloMat);
-      sculpt(person,s([[.292,.938,-.003,.081,.085],[.294,.925,0,.081,.085],[.295,.918,.002,.078,.082]]),cloth);
-      sculpt(person,s([[.244,.684,.29,.03,.025],[.229,.673,.314,.037,.026],[.21,.66,.342,.045,.025],[.195,.647,.365,.044,.021],[.19,.641,.375,.038,.016]]),skinMat);
-      for(let i=0;i<4;i++) {
-        const x=.162+i*.020,len=[.075,.082,.077,.061][i];
-        const nail=oval(person,new THREE.MeshStandardMaterial({color:0xe2c8be,roughness:.58}),[h*(x-.016),.605,.379+len],[.006,.0025,.007]);nail.rotation.x=.65;
-        sculpt(person,s([[x+.01,.649,.357,.012,.014],[x,.641,.377,.011,.013],[x-.011,.626,.38+len*.46,.01,.011],[x-.016,.608,.38+len*.82,.009,.009],[x-.017,.599,.38+len,.006,.007],[x-.017,.597,.383+len,.001,.001]]),skinMat,16);
-      }
-      sculpt(person,s([[.196,.667,.322,.021,.019],[.177,.664,.332,.018,.016],[.149,.655,.349,.013,.012],[.139,.648,.36,.011,.01],[.136,.647,.364,.003,.003]]),skinMat,20);
-    }
-    // The collar, buttons, seam stitching and crest are registered to the shirt's UVs.
-    const texLoader=new THREE.TextureLoader();
-    loader.load('assets/head.glb',({scene:model})=>{
-      const eyeTexture=texLoader.load('assets/eye.jpg');eyeTexture.colorSpace=THREE.SRGBColorSpace;
-      const eyeMat=new THREE.MeshStandardMaterial({map:eyeTexture,roughness:.48,side:THREE.DoubleSide});
-      new THREE.FileLoader().setResponseType('json').load('assets/eyes.json',parts=>{
-        for(const part of parts){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(part.positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(part.uv,2));g.setIndex(part.indices);g.computeVertexNormals();surface(model,g,eyeMat)}
-        redraw=true;
-      });
-      const tex=texLoader.load('assets/head-color.jpg');tex.flipY=true;tex.colorSpace=THREE.SRGBColorSpace;
-      model.traverse(o=>{if(o.isMesh&&o.name==="LeePerrySmith"){const p=o.geometry.attributes.position;
-        for(let i=0;i<p.count;i++){const y=p.getY(i),blend=THREE.MathUtils.smoothstep(-y,1.25,3.8);p.setXYZ(i,p.getX(i)*(1-.55*blend),y,p.getZ(i)*(1-.32*blend))}
-        o.geometry.computeVertexNormals();o.material=new THREE.MeshStandardMaterial({map:tex,roughness:.76});o.castShadow=true;o.receiveShadow=true}});
-      const hairTex=texLoader.load('assets/hair.jpg');hairTex.wrapS=hairTex.wrapT=THREE.RepeatWrapping;hairTex.colorSpace=THREE.SRGBColorSpace;
-      hairMat.color.setHex(0xffffff);hairMat.map=hairTex;hairMat.metalness=.03;hairMat.needsUpdate=true;
-      loader.load('assets/hair.glb',({scene:hairModel})=>{
-        hairModel.traverse(h=>{if(h.isMesh){h.material=hairMat;h.castShadow=true;h.receiveShadow=true}});
-        model.add(hairModel);redraw=true;
-      });
-      model.scale.setScalar(.053);model.position.set(.004,1.256,-.050);person.add(model);
-    });
-    // --- Lighting ---
-    const hemiLight = new THREE.HemisphereLight(0xfff8ed, 0xe0d4c8, 1.65);
-    scene.add(hemiLight);
+new ResizeObserver(() => {
+  camera.aspect = stage.clientWidth / stage.clientHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(stage.clientWidth, stage.clientHeight);
+  if (locked) setPreset(active, true);
+}).observe(stage);
 
-    const keyLight = new THREE.DirectionalLight(0xfff4e0, 1.55);
-    keyLight.position.set(0.8, 2.55, 1.4);
-    keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.bias = -0.0004;
-    scene.add(keyLight);
+setPreset('photo', true);
 
-    const fillLight = new THREE.PointLight(0xfff2dc, 0.65, 8);
-    fillLight.position.set(-1.3, 2.2, 0.5);
-    scene.add(fillLight);
+Promise.all(['assets/depth.png', 'assets/room_source.jpg', 'assets/cutout.png'].map(imageReady)).then(
+  ([depth, background, cutout]) => {
+    makeRelief(depth, background, false);
+    makeRelief(depth, cutout, true);
+    redraw = true;
+  }
+);
 
-    const refAspect=1280/939;
-    const photoPos=vec([.045,1.14,1.19]),photoLook=vec([.045,.919,-.08]);
-    const photoCamera=new THREE.PerspectiveCamera(33,refAspect,.025,40);
-    photoCamera.position.copy(photoPos);photoCamera.lookAt(photoLook);photoCamera.updateMatrixWorld();
-    // Calibrated photographic relief. Reproject the measured depth along the original
-    // camera rays so the collar, fingertips and room edges register in the source view.
-    const relief=new THREE.Group();
-    scene.add(relief);
-    const reliefMats=[];
-    const imageReady=url=>new Promise((resolve,reject)=>{const img=new Image();img.onload=()=>resolve(img);img.onerror=reject;img.src=url});
-    function makeRelief(depth,img,foreground) {
-      const w=256,h=188,c=document.createElement('canvas');c.width=w+1;c.height=h+1;
-      const ctx=c.getContext('2d');ctx.drawImage(depth,0,0,w+1,h+1);const values=ctx.getImageData(0,0,w+1,h+1).data;
-      const points=[],uv=[],triangles=[];const dir=new THREE.Vector3();photoCamera.getWorldDirection(dir);
-      for(let y=0;y<=h;y++)for(let x=0;x<=w;x++){
-        const i=y*(w+1)+x, u=x/w,v=y/h;
-        const ray=vec([u*2-1,1-v*2,.5]).unproject(photoCamera).sub(photoPos).normalize();
-        const d=(2.65-values[i*4]/255*1.72)-(foreground?.001:0);
-        const point=ray.multiplyScalar(d/ray.dot(dir)).add(photoPos);points.push(...point.toArray());uv.push(u,1-v);
-        if(x<w&&y<h)triangles.push(i,i+w+1,i+1,i+1,i+w+1,i+w+2);
-      }
-      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(triangles);g.computeVertexNormals();
-      const map=new THREE.Texture(img);map.colorSpace=THREE.SRGBColorSpace;map.needsUpdate=true;
-      const mat=new THREE.MeshBasicMaterial({map,toneMapped:false,transparent:true,alphaTest:foreground?.02:0,depthWrite:false,side:THREE.DoubleSide});
-      const mesh=new THREE.Mesh(g,mat);mesh.renderOrder=foreground?101:100;mesh.frustumCulled=false;mat.depthTest=false;relief.add(mesh);reliefMats.push(mat);
-    }
-    const originalObjects=scene.children.filter(o=>o!==relief&&!o.isLight);
-    let active='photo',warm=true,locked=true,transition=null;
-    const names={photo:'Photo Angle',quarter:'3/4 Room',side:'Side View',rear:'Rear View',person:'Person Close-Up',top:'Top-Down'};
-    const presets={
-      photo:[photoPos,photoLook,33],
-      quarter:[vec([5,4.35,6.35]),vec([0,1.13,0]),39],
-      side:[vec([-8.1,3.55,1.1]),vec([0,1.18,0]),38],
-      rear:[vec([1.25,3.8,-8.25]),vec([0,1.13,0]),39],
-      person:[vec([.31,1.32,1.50]),vec([0,.970,-.065]),40],
-      top:[vec([0,9,.001]),vec([0,.6,0]),34]
-    };
-    // Opaque inside faces retain a closed room. From outside, show the reverse
-    // faces as translucent architectural panels, with a continuous edge frame.
-    for(const obj of [...roomGroup.children]){
-      if(!obj.geometry?.isBufferGeometry||obj.geometry.type!=='PlaneGeometry')continue;
-      const shell=new THREE.Mesh(obj.geometry,new THREE.MeshBasicMaterial({color:0xc2bbb1,side:THREE.BackSide,transparent:true,opacity:.075,depthWrite:false}));
-      obj.add(shell);
-      const outline=new THREE.LineSegments(new THREE.EdgesGeometry(obj.geometry),new THREE.LineBasicMaterial({color:0x88847b,transparent:true,opacity:.48}));
-      obj.add(outline);
-    }
-    // Ground contact shadows under furniture remain soft in all inspection views.
-    const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=128;
-    const shadowCtx=shadowCanvas.getContext('2d'),grad=shadowCtx.createRadialGradient(64,64,3,64,64,64);
-    grad.addColorStop(0,'rgba(38,28,21,.48)');grad.addColorStop(.55,'rgba(44,34,25,.23)');grad.addColorStop(1,'rgba(44,34,25,0)');
-    shadowCtx.fillStyle=grad;shadowCtx.fillRect(0,0,128,128);
-    for(const [x,z,w,d] of [[0,-.08,1.14,1.15],[.47,-1.05,1.5,.87],[1.38,-.75,.85,.85],[.65,1.16,1.85,1.05]]){
-      const o=new THREE.Mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(shadowCanvas),transparent:true,depthWrite:false}));
-      o.rotation.x=-Math.PI/2;o.position.set(x,.002,z);roomGroup.add(o);
-    }
-    const btnCeiling=document.querySelector('#btn-ceiling'),btnLight=document.querySelector('#btn-light'),btnOrbit=document.querySelector('#btn-orbit');
-    const stage=document.querySelector('#stage');
-    function setCeiling(closed){redraw=true;ceiling.visible=lightPanel.visible=closed;document.querySelector('#ceilingstate').textContent=closed?'Closed':'Cutaway';btnCeiling.querySelector('i').classList.toggle('on',closed);btnCeiling.setAttribute('aria-pressed',String(closed))}
-    let preferredCeiling=true;
-    btnCeiling.onclick=()=>{preferredCeiling=!ceiling.visible;setCeiling(preferredCeiling)};
-    btnLight.onclick=()=>{
-      redraw=true;warm=!warm;keyLight.color.setHex(warm?0xfff4e0:0xe1ecff);hemiLight.color.setHex(warm?0xfff8ed:0xe4eeff);fillLight.color.setHex(warm?0xfff2dc:0xf3f8ff);
-      reliefMats.forEach(m=>m.color.setHex(warm?0xfffcf8:0xeaf3ff));
-      document.querySelector('#lightstate').textContent=warm?'Warm':'Daylight';btnLight.querySelector('i').classList.toggle('on',warm);btnLight.setAttribute('aria-pressed',String(warm))
-    };
-    function fit(preset){
-      const [pos,look,fov]=presets[preset],aspect=stage.clientWidth/stage.clientHeight;
-      const minimum=preset==='photo'?refAspect:preset==='person'?.9:1.55;
-      const actual=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(fov/2))*Math.max(1,minimum/aspect)));
-      return {pos,look,fov:actual}
-    }
-    function orbit(off){controls.autoRotate=off;controls.autoRotateSpeed=1;btnOrbit.classList.toggle('active',off);btnOrbit.setAttribute('aria-pressed',String(off))}
-    function setPreset(name,instant=false){
-      active=name;locked=true;orbit(false);
-      setCeiling(name==='top'?false:preferredCeiling);
-      const p=fit(name);transition=instant?null:{...p,start:performance.now(),from:camera.position.clone(),focus:controls.target.clone(),f:camera.fov};
-      if(instant){camera.position.copy(p.pos);controls.target.copy(p.look);camera.fov=p.fov;camera.updateProjectionMatrix();controls.update()}
-      document.querySelectorAll('[data-cam]').forEach(b=>{b.classList.toggle('active',b.dataset.cam===name);b.setAttribute('aria-pressed',String(b.dataset.cam===name))});
-      document.querySelector('#viewname').textContent=names[name];
-    }
-    function free(){locked=false;transition=null;document.querySelector('#viewname').textContent='Free orbit';document.querySelectorAll('[data-cam]').forEach(b=>{b.classList.remove('active');b.setAttribute('aria-pressed','false')})}
-    controls.addEventListener('start',free);
-    btnOrbit.onclick=()=>{free();orbit(!controls.autoRotate)};
-    document.querySelectorAll('[data-cam]').forEach(b=>b.onclick=()=>setPreset(b.dataset.cam));
-    document.querySelector('#btn-ref').onclick=e=>{const el=document.querySelector('#ref-card');el.hidden=!el.hidden;e.currentTarget.setAttribute('aria-pressed',String(!el.hidden))};
-    const dialog=document.querySelector('#refdialog');document.querySelector('#expandref').onclick=()=>dialog.showModal();document.querySelector('#closeref').onclick=()=>dialog.close();dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
-    document.querySelector('#fullscreen').onclick=async()=>{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('.view').requestFullscreen()};
-    for(const [id,k] of [['zoomin',.84],['zoomout',1.19]])document.querySelector('#'+id).onclick=()=>{locked=false;transition=null;const offset=camera.position.clone().sub(controls.target);offset.setLength(THREE.MathUtils.clamp(offset.length()*k,controls.minDistance,controls.maxDistance));camera.position.copy(controls.target).add(offset);controls.update()};
-    new ResizeObserver(()=>{camera.aspect=stage.clientWidth/stage.clientHeight;camera.updateProjectionMatrix();renderer.setSize(stage.clientWidth,stage.clientHeight);if(locked)setPreset(active,true)}).observe(stage);
-    setPreset('photo',true);
-    Promise.all(['assets/depth.png','assets/room_source.jpg','assets/cutout.png'].map(imageReady)).then(([depth,background,cutout])=>{makeRelief(depth,background,false);makeRelief(depth,cutout,true);redraw=true});
-    const photoDir=photoPos.clone().sub(photoLook).normalize(),direction=new THREE.Vector3();
-    function animate(){
-      requestAnimationFrame(animate);
-      if(transition){const t=Math.min(1,(performance.now()-transition.start)/560),s=t*t*(3-2*t);
-        redraw=true;camera.position.lerpVectors(transition.from,transition.pos,s);controls.target.lerpVectors(transition.focus,transition.look,s);
-        camera.fov=THREE.MathUtils.lerp(transition.f,transition.fov,s);camera.updateProjectionMatrix();if(t===1)transition=null;
-      }
-      controls.update();
-      if(!redraw)return;redraw=false;
-      const angle=direction.copy(camera.position).sub(controls.target).normalize().angleTo(photoDir);
-      const deviation=Math.max(angle*4,camera.position.distanceTo(photoPos)*1.6,controls.target.distanceTo(photoLook)*2);
-      const alpha=active==='photo'||transition?1-THREE.MathUtils.smoothstep(deviation,.03,.38):0;
-      relief.visible=alpha>.001;
-      reliefMats.forEach(m=>{m.opacity=alpha});
-      originalObjects.forEach(o=>{o.visible=!(alpha>.999&&relief.children.length)});
-      scene.background.setHex(alpha>.999?0x292a2d:0x393c40);
-      renderer.render(scene,camera)
-    }
-    animate();
+const photoDir = photoPos.clone().sub(photoLook).normalize();
+const direction = new THREE.Vector3();
+
+function animate() {
+  requestAnimationFrame(animate);
+  if (transition) {
+    const t = Math.min(1, (performance.now() - transition.start) / 560);
+    const s = t * t * (3 - 2 * t);
+    redraw = true;
+    camera.position.lerpVectors(transition.from, transition.pos, s);
+    controls.target.lerpVectors(transition.focus, transition.look, s);
+    camera.fov = THREE.MathUtils.lerp(transition.f, transition.fov, s);
+    camera.updateProjectionMatrix();
+    if (t === 1) transition = null;
+  }
+  controls.update();
+  if (!redraw) return;
+  redraw = false;
+
+  const angle = direction.copy(camera.position).sub(controls.target).normalize().angleTo(photoDir);
+  const deviation = Math.max(
+    angle * 4,
+    camera.position.distanceTo(photoPos) * 1.6,
+    controls.target.distanceTo(photoLook) * 2
+  );
+  const alpha = active === 'photo' || transition ? 1 - THREE.MathUtils.smoothstep(deviation, 0.03, 0.38) : 0;
+  relief.visible = alpha > 0.001;
+  reliefMats.forEach((m) => { m.opacity = alpha; });
+  originalObjects.forEach((o) => { o.visible = !(alpha > 0.999 && relief.children.length); });
+  scene.background.setHex(alpha > 0.999 ? 0x292a2d : 0x36393e);
+  renderer.render(scene, camera);
+}
+
+animate();

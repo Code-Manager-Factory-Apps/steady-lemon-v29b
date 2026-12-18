@@ -5,3 +5,4 @@
 @media(max-width:390px){.intro h1{font-size:23px}.actions{gap:4px}.actions svg{width:14px}.actions button{font-size:10px}aside{grid-template-columns:.85fr 1.15fr}}
 .view:fullscreen{border:0;border-radius:0;height:100dvh;background:var(--panel)}.view:fullscreen #stage{height:auto;flex:1}
 #expandref img{aspect-ratio:1280/939;object-fit:contain}.preset span{letter-spacing:-.24px}.workspace{min-height:0}.view{min-height:min(75vh,850px)}@media(max-width:690px){.view{min-height:0}}
+.details{margin-top:16px}.details-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:16px}.details-grid h3{margin:0 0 6px;font-size:12px;font-weight:600;color:#e6e7eb;letter-spacing:-.1px}.details-grid p{margin:0;font-size:12px;line-height:1.55;color:var(--soft)}@media(max-width:850px){.details-grid{grid-template-columns:1fr;gap:12px}}
