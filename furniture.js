@@ -1,807 +1,756 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
-  createWoodMaps,
-  createCushionFabricMaps,
+  createLightOakMaps,
   createChairMeshMaps,
-  createDeskLaminateMaps,
-  createUmbrellaTexture,
   createContactShadowTexture,
+  createLaptopScreenTexture,
 } from './textures.js';
 
 /**
- * Generates planar/box-projected UVs for loaded meshes (e.g. carved-arm.glb) that lack UVs,
- * so procedural wood grain textures render crisply instead of sampling a single pixel.
+ * Builds a curved ergonomic mesh backrest panel for the black cantilever meeting chairs.
  */
-function ensureBoxUVs(geometry, scale = 2.4) {
-  if (geometry.attributes.uv) return;
-  geometry.computeVertexNormals();
-  const pos = geometry.attributes.position;
-  const nor = geometry.attributes.normal;
-  const uv = new Float32Array(pos.count * 2);
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const nx = Math.abs(nor.getX(i));
-    const ny = Math.abs(nor.getY(i));
-    const nz = Math.abs(nor.getZ(i));
-    if (nx >= ny && nx >= nz) {
-      uv[i * 2] = z * scale;
-      uv[i * 2 + 1] = y * scale;
-    } else if (ny >= nx && ny >= nz) {
-      uv[i * 2] = x * scale;
-      uv[i * 2 + 1] = z * scale;
-    } else {
-      uv[i * 2] = x * scale;
-      uv[i * 2 + 1] = y * scale;
-    }
-  }
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-}
-
-/**
- * Builds a softly crowned, tufted-feel upholstered cushion with subtle pillow rounding.
- */
-function createCushionGeometry(w, h, d) {
-  const geo = new THREE.BoxGeometry(w, h, d, 28, 8, 16);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    let x = pos.getX(i);
-    let y = pos.getY(i);
-    let z = pos.getZ(i);
-    const nx = x / (w * 0.5);
-    const ny = y / (h * 0.5);
-    const nz = z / (d * 0.5);
-
-    // Soft rounded corners + natural plush crown on top
-    const edgeFalloff = (1 - Math.pow(Math.abs(nx), 4)) * (1 - Math.pow(Math.abs(nz), 4));
-    const sideRound = 1 - 0.035 * (ny * ny);
-    x *= sideRound;
-    z *= sideRound;
-
-    if (ny > 0) {
-      // Gentle plush dome + slight natural center depression where people sit
-      const crown = 0.022 * edgeFalloff;
-      const sitDip = -0.008 * Math.exp(-(nx * nx * 2.5 + nz * nz * 2.5));
-      y += (crown + sitDip) * ny;
-    } else {
-      y -= 0.005 * edgeFalloff * Math.abs(ny);
-    }
-
-    // Subtle fabric crease waves along front edge
-    const ripple = Math.sin(nx * Math.PI * 5) * 0.0014 * (1 - Math.abs(ny));
-    z += ripple;
-    pos.setXYZ(i, x, y, z);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Builds a pleated, fluted folded umbrella canopy mesh with 8 organic fabric folds.
- */
-function createPleatedUmbrellaGeometry(height = 0.86) {
-  const radSegs = 64;
-  const hSegs = 28;
-  const positions = [];
-  const uvs = [];
-  const indices = [];
-
-  for (let iy = 0; iy <= hSegs; iy++) {
-    const v = iy / hSegs; // 0 = bottom (tip end), 1 = top (handle end)
-    const y = (v - 0.5) * height;
-
-    // Natural folded silhouette: slim near tip, slightly pinched at Velcro tie strap (v~0.48), fuller above
-    const baseR =
-      0.022 +
-      0.032 * Math.pow(v, 0.72) -
-      0.011 * Math.exp(-Math.pow((v - 0.48) / 0.10, 2)) +
-      0.006 * Math.sin(v * Math.PI);
-
-    // Pleat amplitude fades at tip and tight tie strap, opens out in fabric folds
-    const pleatEnv = Math.sin(v * Math.PI) * (1 - 0.55 * Math.exp(-Math.pow((v - 0.48) / 0.09, 2)));
-
-    for (let ix = 0; ix <= radSegs; ix++) {
-      const u = ix / radSegs;
-      const theta = u * Math.PI * 2;
-      // 8 umbrella gore pleats + slight asymmetric organic twist
-      const twist = (v - 0.5) * 0.28;
-      const pleat = Math.cos(8 * (theta + twist));
-      const subFold = Math.sin(16 * (theta + twist) + v * 4) * 0.25;
-      const r = baseR + (0.0095 * pleat + 0.0022 * subFold) * pleatEnv;
-
-      positions.push(Math.cos(theta) * r, y, Math.sin(theta) * r);
-      uvs.push(u, 1 - v);
-    }
-  }
-
-  const row = radSegs + 1;
-  for (let iy = 0; iy < hSegs; iy++) {
-    for (let ix = 0; ix < radSegs; ix++) {
-      const a = iy * row + ix;
-      const b = a + 1;
-      const c = a + row;
-      const d = c + 1;
-      indices.push(a, c, b, b, c, d);
-    }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/**
- * Builds a subtly curved ergonomic backrest mesh panel.
- */
-function createCurvedBackrestGeometry(w = 0.46, h = 0.52) {
-  const geo = new THREE.PlaneGeometry(w, h, 20, 22);
+function createCurvedBackrestGeometry(w = 0.46, h = 0.46) {
+  const geo = new THREE.PlaneGeometry(w, h, 18, 18);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const nx = x / (w * 0.5);
     const ny = y / (h * 0.5);
-    // Gentle horizontal wrap + lumbar S-curve
-    const wrapZ = 0.042 * (nx * nx);
-    const lumbarZ = 0.022 * Math.exp(-Math.pow((ny + 0.28) / 0.48, 2));
-    // Taper corners softly
-    const taperX = 1 - 0.08 * Math.pow(Math.max(0, ny), 2);
-    pos.setXYZ(i, x * taperX, y, wrapZ + lumbarZ);
+    const wrapZ = 0.036 * (nx * nx);
+    const lumbar = 0.018 * Math.exp(-Math.pow((ny + 0.18) / 0.55, 2));
+    pos.setZ(i, wrapZ + lumbar);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
 /**
- * Adds a grounded soft radial contact shadow plane at y = 0.0022.
+ * Builds a black mesh-back cantilever sled-base meeting chair (seat top at y = 0.45 m).
+ * Local forward is +Z.
  */
-function addContactShadow(parent, tex, x, z, w, d, opacity = 1.0, y = 0.0022) {
-  const mat = new THREE.MeshBasicMaterial({
-    map: tex,
-    transparent: true,
-    opacity,
-    depthWrite: false,
-  });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
-  m.rotation.x = -Math.PI / 2;
-  m.position.set(x, y, z);
-  parent.add(m);
-  return m;
-}
+function buildCantileverChair(mats, shadowTex, { wideArms = false } = {}) {
+  const g = new THREE.Group();
+  const { blackTubeMat, seatMat, meshBackMat, plasticMat } = mats;
 
-export function buildFurniture(scene, loader, onAsyncLoad, maxAnisotropy = 8) {
-  const furnitureGroup = new THREE.Group();
-  furnitureGroup.name = 'furnitureGroup';
-  scene.add(furnitureGroup);
-
-  const teakMaps = createWoodMaps('teak', maxAnisotropy);
-  const cushionMaps = createCushionFabricMaps(maxAnisotropy);
-  const chairMeshMaps = createChairMeshMaps(maxAnisotropy);
-  const deskMaps = createDeskLaminateMaps(maxAnisotropy);
-  const umbTex = createUmbrellaTexture(maxAnisotropy);
-  const shadowSoft = createContactShadowTexture(0.42);
-  const shadowTight = createContactShadowTexture(0.68);
-
-  const woodMat = new THREE.MeshPhysicalMaterial({
-    map: teakMaps.map,
-    bumpMap: teakMaps.bumpMap,
-    bumpScale: 0.006,
-    roughnessMap: teakMaps.roughnessMap,
-    roughness: 1.0,
-    metalness: 0.02,
-    clearcoat: 0.24,
-    clearcoatRoughness: 0.34,
-    envMapIntensity: 0.85,
-  });
-
-  const cushionMat = new THREE.MeshPhysicalMaterial({
-    map: cushionMaps.map,
-    bumpMap: cushionMaps.bumpMap,
-    bumpScale: 0.005,
-    roughness: 0.92,
-    metalness: 0.0,
-    sheen: 0.38,
-    sheenRoughness: 0.85,
-    sheenColor: new THREE.Color(0xe6e2da),
-    envMapIntensity: 0.4,
-  });
-
-  const pipingMat = new THREE.MeshStandardMaterial({
-    color: 0xb0aca4,
-    roughness: 0.88,
-  });
-
-  const blackPolymerMat = new THREE.MeshStandardMaterial({
-    color: 0x1b1d22,
-    roughness: 0.44,
-    metalness: 0.08,
-    envMapIntensity: 0.9,
-  });
-
-  const darkMetalMat = new THREE.MeshStandardMaterial({
-    color: 0x22252b,
-    roughness: 0.30,
-    metalness: 0.74,
-    envMapIntensity: 1.25,
-  });
-
-  const chromeMat = new THREE.MeshStandardMaterial({
-    color: 0xd9dde2,
-    roughness: 0.16,
-    metalness: 0.94,
-    envMapIntensity: 1.4,
-  });
-
-  const meshBackMat = new THREE.MeshPhysicalMaterial({
-    map: chairMeshMaps.map,
-    bumpMap: chairMeshMaps.bumpMap,
-    bumpScale: 0.006,
-    roughness: 0.78,
-    metalness: 0.05,
-    sheen: 0.22,
-    sheenColor: new THREE.Color(0x464a54),
-    side: THREE.DoubleSide,
-  });
-
-  const deskMat = new THREE.MeshPhysicalMaterial({
-    map: deskMaps.map,
-    bumpMap: deskMaps.bumpMap,
-    bumpScale: 0.003,
-    roughnessMap: deskMaps.roughnessMap,
-    roughness: 1.0,
-    metalness: 0.05,
-    clearcoat: 0.14,
-    clearcoatRoughness: 0.38,
-    envMapIntensity: 0.85,
-  });
-
-  const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xffffff,
-    roughness: 0.035,
-    metalness: 0.0,
-    transmission: 0.92,
-    ior: 1.52,
-    thickness: 0.018,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.025,
-    attenuationColor: new THREE.Color(0xb4dad4),
-    attenuationDistance: 0.30,
-    envMapIntensity: 1.65,
-  });
-
-  const glassEdgeMat = new THREE.MeshPhysicalMaterial({
-    color: 0x5c8c84,
-    roughness: 0.08,
-    metalness: 0.05,
-    transmission: 0.55,
-    ior: 1.52,
-    clearcoat: 1.0,
-    envMapIntensity: 1.4,
-  });
-
-  const rubberMat = new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.68, metalness: 0.02 });
-
-  // =========================================================================
-  // 1. CARVED WOODEN ARMCHAIR / BENCH (Behind the seated man)
-  // =========================================================================
-  const bench = new THREE.Group();
-  bench.position.set(0.47, 0, -1.05);
-  bench.scale.x = 0.81;
-  furnitureGroup.add(bench);
-
-  // Apron frame (4 joined rails instead of a solid block)
-  for (const sz of [-0.275, 0.275]) {
-    const rail = new THREE.Mesh(new RoundedBoxGeometry(1.36, 0.095, 0.052, 3, 0.006), woodMat);
-    rail.position.set(0, 0.425, sz);
-    rail.castShadow = true;
-    rail.receiveShadow = true;
-    bench.add(rail);
-  }
-  for (const sx of [-0.635, 0.635]) {
-    const sideRail = new THREE.Mesh(new RoundedBoxGeometry(0.055, 0.095, 0.56, 3, 0.006), woodMat);
-    sideRail.position.set(sx, 0.425, 0);
-    sideRail.castShadow = true;
-    sideRail.receiveShadow = true;
-    bench.add(sideRail);
-  }
-  // Recessed inner deck supporting the cushion
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.028, 0.52), woodMat);
-  deck.position.set(0, 0.445, 0);
-  deck.receiveShadow = true;
-  bench.add(deck);
-
-  // Plush crowned light-grey seat cushion with piped welt borders
-  const benchCushion = new THREE.Mesh(createCushionGeometry(1.27, 0.112, 0.575), cushionMat);
-  benchCushion.position.set(0, 0.514, 0.015);
-  benchCushion.castShadow = true;
-  benchCushion.receiveShadow = true;
-  bench.add(benchCushion);
-
-  // Tailored piped welt seams around cushion top & bottom perimeter
-  for (const py of [0.565, 0.464]) {
+  // Sled-base cantilever frame (left & right continuous tubular rails)
+  const railX = wideArms ? 0.285 : 0.245;
+  for (const side of [-1, 1]) {
+    const x = side * railX;
     const pts = [
-      new THREE.Vector3(-0.628, py, -0.268),
-      new THREE.Vector3(0.628, py, -0.268),
-      new THREE.Vector3(0.628, py, 0.296),
-      new THREE.Vector3(-0.628, py, 0.296),
+      new THREE.Vector3(x, 0.014, -0.26),
+      new THREE.Vector3(x, 0.014, 0.24),
+      new THREE.Vector3(x, 0.06, 0.27),
+      new THREE.Vector3(x, 0.39, 0.24),
+      new THREE.Vector3(x, 0.425, 0.19),
+      new THREE.Vector3(x, 0.425, -0.20),
     ];
-    for (let k = 0; k < 4; k++) {
-      const a = pts[k];
-      const b = pts[(k + 1) % 4];
-      const seg = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.LineCurve3(a, b), 2, 0.0052, 8, false),
-        pipingMat
-      );
-      bench.add(seg);
-    }
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.18);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.013, 10, false), blackTubeMat);
+    tube.castShadow = true;
+    tube.receiveShadow = true;
+    g.add(tube);
   }
 
-  // 4 Solid wooden legs with chamfered top, subtle taper & rubber glides
-  const benchLegCoords = [
-    [-0.635, -0.265],
-    [0.635, -0.265],
-    [-0.635, 0.265],
-    [0.635, 0.265],
-  ];
-  for (const [lx, lz] of benchLegCoords) {
-    const leg = new THREE.Mesh(new RoundedBoxGeometry(0.068, 0.445, 0.068, 3, 0.006), woodMat);
-    leg.position.set(lx, 0.228, lz);
-    leg.castShadow = true;
-    leg.receiveShadow = true;
-    bench.add(leg);
+  // Rear floor crossbar connecting the sled runners
+  const rearBar = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, railX * 2, 10), blackTubeMat);
+  rearBar.rotation.z = Math.PI / 2;
+  rearBar.position.set(0, 0.014, -0.26);
+  rearBar.castShadow = true;
+  g.add(rearBar);
 
-    const glide = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.03, 0.008, 12), rubberMat);
-    glide.position.set(lx, 0.004, lz);
-    bench.add(glide);
+  // Under-seat support bar
+  const seatBar = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, railX * 2, 10), blackTubeMat);
+  seatBar.rotation.z = Math.PI / 2;
+  seatBar.position.set(0, 0.415, 0.02);
+  g.add(seatBar);
 
-    // Individual leg contact shadow in world space
-    addContactShadow(furnitureGroup, shadowTight, 0.47 + lx * 0.81, -1.05 + lz, 0.19, 0.19, 0.72);
-  }
-  addContactShadow(furnitureGroup, shadowSoft, 0.47, -1.05, 1.38, 0.84, 0.78);
+  // Black upholstered seat cushion (top surface at y = 0.45 m)
+  const seatW = wideArms ? 0.52 : 0.48;
+  const seat = new THREE.Mesh(new RoundedBoxGeometry(seatW, 0.055, 0.45, 4, 0.018), seatMat);
+  seat.position.set(0, 0.422, 0.01);
+  seat.castShadow = true;
+  seat.receiveShadow = true;
+  g.add(seat);
 
-  // Backrest: sculpted top crest rail + lower rail + 3 vertical splats
-  const crestRail = new THREE.Mesh(new RoundedBoxGeometry(1.36, 0.095, 0.052, 3, 0.008), woodMat);
-  crestRail.position.set(0, 0.835, -0.275);
-  crestRail.castShadow = true;
-  crestRail.receiveShadow = true;
-  bench.add(crestRail);
-
-  const lowerBackRail = new THREE.Mesh(new RoundedBoxGeometry(1.26, 0.058, 0.044, 3, 0.006), woodMat);
-  lowerBackRail.position.set(0, 0.56, -0.275);
-  lowerBackRail.castShadow = true;
-  bench.add(lowerBackRail);
-
-  for (const sx of [-0.36, 0, 0.36]) {
-    const splat = new THREE.Mesh(new RoundedBoxGeometry(0.22, 0.24, 0.03, 3, 0.005), woodMat);
-    splat.position.set(sx, 0.70, -0.275);
-    splat.castShadow = true;
-    splat.receiveShadow = true;
-    bench.add(splat);
-  }
-
-  // Carved side arms (loaded from assets/carved-arm.glb with generated box UVs!)
-  loader.load('assets/carved-arm.glb', ({ scene: model }) => {
-    model.traverse((m) => {
-      if (m.isMesh) ensureBoxUVs(m.geometry, 2.2);
-    });
-    for (const x of [-0.65, 0.65]) {
-      const part = model.clone();
-      part.rotation.set(Math.PI / 2, -Math.PI / 2, 0, 'YXZ');
-      part.position.x = x;
-      part.traverse((m) => {
-        if (m.isMesh) {
-          m.material = woodMat;
-          m.castShadow = true;
-          m.receiveShadow = true;
-        }
-      });
-      bench.add(part);
-    }
-    if (onAsyncLoad) onAsyncLoad();
-  });
-
-  // =========================================================================
-  // 2. DARK SIDE TABLE WITH TEMPERED GLASS TOP (Right side)
-  // =========================================================================
-  const sideTable = new THREE.Group();
-  sideTable.position.set(1.38, 0, -0.75);
-  furnitureGroup.add(sideTable);
-
-  // Upper metal perimeter frame
-  for (const x of [-0.285, 0.285]) {
-    const rail = new THREE.Mesh(new RoundedBoxGeometry(0.028, 0.032, 0.54, 2, 0.003), darkMetalMat);
-    rail.position.set(x, 0.56, 0);
-    rail.castShadow = true;
-    sideTable.add(rail);
-  }
-  for (const z of [-0.255, 0.255]) {
-    const rail = new THREE.Mesh(new RoundedBoxGeometry(0.60, 0.032, 0.028, 2, 0.003), darkMetalMat);
-    rail.position.set(0, 0.56, z);
-    rail.castShadow = true;
-    sideTable.add(rail);
-  }
-  // Lower H-stretcher braces for authentic architectural stability
-  for (const x of [-0.28, 0.28]) {
-    const s = new THREE.Mesh(new RoundedBoxGeometry(0.018, 0.018, 0.50, 2, 0.002), darkMetalMat);
-    s.position.set(x, 0.14, 0);
-    s.castShadow = true;
-    sideTable.add(s);
-  }
-  const midBrace = new THREE.Mesh(new RoundedBoxGeometry(0.56, 0.018, 0.018, 2, 0.002), darkMetalMat);
-  midBrace.position.set(0, 0.14, 0);
-  midBrace.castShadow = true;
-  sideTable.add(midBrace);
-
-  // 4 Metal legs + rubber feet + silicone glass bumpers
-  const stLegs = [
-    [-0.28, -0.245],
-    [0.28, -0.245],
-    [-0.28, 0.245],
-    [0.28, 0.245],
-  ];
-  for (const [lx, lz] of stLegs) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.014, 0.556, 16), darkMetalMat);
-    leg.position.set(lx, 0.282, lz);
-    leg.castShadow = true;
-    sideTable.add(leg);
-
-    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.017, 0.008, 12), rubberMat);
-    foot.position.set(lx, 0.004, lz);
-    sideTable.add(foot);
-
-    const pad = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.01, 0.01, 0.004, 12),
-      new THREE.MeshPhysicalMaterial({ color: 0xe6eeec, roughness: 0.2, transmission: 0.7 })
-    );
-    pad.position.set(lx, 0.577, lz);
-    sideTable.add(pad);
-
-    addContactShadow(furnitureGroup, shadowTight, 1.38 + lx, -0.75 + lz, 0.12, 0.12, 0.65);
-  }
-  addContactShadow(furnitureGroup, shadowSoft, 1.38, -0.75, 0.78, 0.72, 0.42);
-
-  // Physical tempered glass tabletop + green-tinted bevelled edges
-  const glassTop = new THREE.Mesh(new RoundedBoxGeometry(0.585, 0.014, 0.525, 3, 0.003), glassMat);
-  glassTop.position.y = 0.586;
-  sideTable.add(glassTop);
-
-  // Subtle green glass rim accent strips for crisp edge visibility
-  for (const sz of [-0.262, 0.262]) {
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(0.582, 0.011, 0.003), glassEdgeMat);
-    rim.position.set(0, 0.586, sz);
-    sideTable.add(rim);
-  }
-  for (const sx of [-0.292, 0.292]) {
-    const rim = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.011, 0.522), glassEdgeMat);
-    rim.position.set(sx, 0.586, 0);
-    sideTable.add(rim);
-  }
-
-  // Subtle realistic items resting on the far side of the glass table (adds rich glass reflection!)
-  const notebook = new THREE.Mesh(
-    new RoundedBoxGeometry(0.15, 0.018, 0.21, 2, 0.003),
-    new THREE.MeshStandardMaterial({ color: 0x242834, roughness: 0.62 })
-  );
-  notebook.position.set(0.11, 0.602, -0.05);
-  notebook.rotation.y = 0.14;
-  notebook.castShadow = true;
-  sideTable.add(notebook);
-
-  const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.004, 0.14, 10), chromeMat);
-  pen.rotation.z = Math.PI / 2;
-  pen.rotation.y = -0.35;
-  pen.position.set(0.08, 0.615, -0.04);
-  sideTable.add(pen);
-
-  // =========================================================================
-  // 3. FOLDED BLUE-AND-WHITE "PHARMACY" UMBRELLA (Far right)
-  // =========================================================================
-  const umbrella = new THREE.Group();
-  umbrella.position.set(1.026, 0.51, -0.57);
-  umbrella.rotation.z = -0.115;
-  umbrella.rotation.x = 0.06;
-  furnitureGroup.add(umbrella);
-
-  const umbMat = new THREE.MeshPhysicalMaterial({
-    map: umbTex,
-    roughness: 0.44,
-    metalness: 0.02,
-    sheen: 0.34,
-    sheenRoughness: 0.55,
-    sheenColor: new THREE.Color(0xdce7f8),
-  });
-
-  const umbCanopy = new THREE.Mesh(createPleatedUmbrellaGeometry(0.86), umbMat);
-  umbCanopy.rotation.y = -0.55; // Orient "PHARMACY" & blue/white panels clearly toward Photo Angle
-  umbCanopy.castShadow = true;
-  umbCanopy.receiveShadow = true;
-  umbrella.add(umbCanopy);
-
-  // Wrapped black tie-strap band around middle of folded canopy
-  const tieStrap = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.036, 0.037, 0.026, 24),
-    new THREE.MeshStandardMaterial({ color: 0x162445, roughness: 0.65 })
-  );
-  tieStrap.position.y = -0.015;
-  umbrella.add(tieStrap);
-
-  // Top collar & curved black J-hook handle
-  const umbCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.026, 0.035, 16), chromeMat);
-  umbCollar.position.y = 0.435;
-  umbrella.add(umbCollar);
-
-  const handleShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.011, 0.075, 14), blackPolymerMat);
-  handleShaft.position.y = 0.485;
-  umbrella.add(handleShaft);
-
-  const umbHandle = new THREE.Mesh(new THREE.TorusGeometry(0.038, 0.0105, 12, 22, Math.PI), blackPolymerMat);
-  umbHandle.position.set(0.038, 0.522, 0);
-  umbHandle.castShadow = true;
-  umbrella.add(umbHandle);
-
-  // Metal ferrule tip touching floor
-  const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.0055, 0.088, 12), darkMetalMat);
-  ferrule.position.y = -0.47;
-  ferrule.castShadow = true;
-  umbrella.add(ferrule);
-
-  addContactShadow(furnitureGroup, shadowTight, 0.968, -0.54, 0.14, 0.14, 0.65);
-
-  // =========================================================================
-  // 4. FLOOR CABLES & INLINE CONNECTOR (Right side, routed to wall socket!)
-  // =========================================================================
-  const cableMat = new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.48, metalness: 0.06 });
-
-  // Main black power cord looping naturally on the floor behind bench leg & rising into back-wall plug!
-  const cableCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.70, 0.008, -0.82),
-    new THREE.Vector3(0.84, 0.008, -0.90),
-    new THREE.Vector3(0.96, 0.008, -0.96),
-    new THREE.Vector3(0.92, 0.008, -1.10),
-    new THREE.Vector3(1.12, 0.008, -1.24),
-    new THREE.Vector3(1.36, 0.008, -1.56),
-    new THREE.Vector3(1.44, 0.014, -1.94),
-    new THREE.Vector3(1.445, 0.14, -1.976),
-    new THREE.Vector3(1.445, 0.308, -1.978),
-  ]);
-  const mainCable = new THREE.Mesh(new THREE.TubeGeometry(cableCurve, 64, 0.0068, 8, false), cableMat);
-  mainCable.castShadow = true;
-  furnitureGroup.add(mainCable);
-
-  // Molded black inline plug/ferrite head lying on the tile right near the bench leg (matches photo!)
-  const plugEnd = new THREE.Mesh(new RoundedBoxGeometry(0.052, 0.018, 0.022, 2, 0.004), cableMat);
-  plugEnd.position.set(0.68, 0.009, -0.815);
-  plugEnd.rotation.y = 0.42;
-  plugEnd.castShadow = true;
-  furnitureGroup.add(plugEnd);
-  addContactShadow(furnitureGroup, shadowTight, 0.68, -0.815, 0.09, 0.06, 0.45);
-
-  // Secondary thinner cord trailing cleanly along the right floor toward side table
-  const auxCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.76, 0.006, -0.96),
-    new THREE.Vector3(0.98, 0.006, -1.04),
-    new THREE.Vector3(1.24, 0.006, -0.98),
-    new THREE.Vector3(1.46, 0.006, -0.92),
-  ]);
-  const auxCable = new THREE.Mesh(new THREE.TubeGeometry(auxCurve, 32, 0.0048, 8, false), cableMat);
-  auxCable.castShadow = true;
-  furnitureGroup.add(auxCable);
-
-  // =========================================================================
-  // 5. FOREGROUND OFFICE DESK (Dark matte tabletop visible bottom-right)
-  // =========================================================================
-  const desk = new THREE.Group();
-  desk.position.set(0.65, 0, 1.16);
-  desk.rotation.y = 0.065;
-  furnitureGroup.add(desk);
-
-  const deskTop = new THREE.Mesh(new RoundedBoxGeometry(1.56, 0.038, 0.72, 4, 0.005), deskMat);
-  deskTop.position.y = 0.742;
-  deskTop.castShadow = true;
-  deskTop.receiveShadow = true;
-  desk.add(deskTop);
-
-  // Recessed steel under-frame apron
-  const apron = new THREE.Mesh(new RoundedBoxGeometry(1.42, 0.042, 0.58, 2, 0.003), darkMetalMat);
-  apron.position.y = 0.704;
-  apron.castShadow = true;
-  desk.add(apron);
-
-  // Cable grommet port on far corner of desk
-  const grommet = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.004, 20), blackPolymerMat);
-  grommet.position.set(0.58, 0.761, -0.22);
-  desk.add(grommet);
-
-  // 4 Powder-coated square steel desk legs + adjustable leveling glides
-  const deskLegCoords = [
-    [-0.71, -0.29],
-    [0.71, -0.29],
-    [-0.71, 0.29],
-    [0.71, 0.29],
-  ];
-  const cosD = Math.cos(0.065);
-  const sinD = Math.sin(0.065);
-  for (const [lx, lz] of deskLegCoords) {
-    const dl = new THREE.Mesh(new RoundedBoxGeometry(0.048, 0.72, 0.048, 2, 0.004), darkMetalMat);
-    dl.position.set(lx, 0.366, lz);
-    dl.castShadow = true;
-    dl.receiveShadow = true;
-    desk.add(dl);
-
-    const glide = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.01, 12), rubberMat);
-    glide.position.set(lx, 0.005, lz);
-    desk.add(glide);
-
-    const wx = 0.65 + lx * cosD + lz * sinD;
-    const wz = 1.16 - lx * sinD + lz * cosD;
-    addContactShadow(furnitureGroup, shadowTight, wx, wz, 0.16, 0.16, 0.7);
-  }
-  addContactShadow(furnitureGroup, shadowSoft, 0.65, 1.16, 1.78, 0.96, 0.65);
-
-  // =========================================================================
-  // 6. BLACK ERGONOMIC OFFICE CHAIR (Mesh backrest + curved swept armrests)
-  // =========================================================================
-  const chair = new THREE.Group();
-  chair.position.set(0, 0, -0.15);
-  furnitureGroup.add(chair);
-
-  // Telescopic pneumatic gas lift + chrome piston
-  const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.22, 20), blackPolymerMat);
-  shroud.position.y = 0.20;
-  shroud.castShadow = true;
-  chair.add(shroud);
-
-  const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.16, 16), chromeMat);
-  piston.position.y = 0.34;
-  chair.add(piston);
-
-  // Under-seat tilt control mechanism & height lever
-  const mech = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.065, 0.22, 2, 0.006), darkMetalMat);
-  mech.position.set(0, 0.40, -0.02);
-  mech.castShadow = true;
-  chair.add(mech);
-
-  const leverRod = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.18, 8), darkMetalMat);
-  leverRod.rotation.z = Math.PI / 2;
-  leverRod.position.set(0.14, 0.39, 0.02);
-  chair.add(leverRod);
-  const leverPaddle = new THREE.Mesh(new RoundedBoxGeometry(0.048, 0.012, 0.032, 2, 0.003), blackPolymerMat);
-  leverPaddle.position.set(0.24, 0.39, 0.02);
-  chair.add(leverPaddle);
-
-  // 5-Star sculpted nylon base with twin-wheel hooded casters grounded at y = 0
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2 + 0.18;
-    const legCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(Math.cos(a) * 0.035, 0.105, Math.sin(a) * 0.035),
-      new THREE.Vector3(Math.cos(a) * 0.17, 0.095, Math.sin(a) * 0.17),
-      new THREE.Vector3(Math.cos(a) * 0.30, 0.072, Math.sin(a) * 0.30),
-    ]);
-    const arm = new THREE.Mesh(new THREE.TubeGeometry(legCurve, 12, 0.018, 10, false), blackPolymerMat);
-    arm.castShadow = true;
-    chair.add(arm);
-
-    const cx = Math.cos(a) * 0.30;
-    const cz = Math.sin(a) * 0.30;
-
-    // Caster stem + hood + twin wheels touching y = 0
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.036, 8), chromeMat);
-    stem.position.set(cx, 0.052, cz);
-    chair.add(stem);
-
-    const hood = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.024, 0.024, 0.038, 12, 1, false, 0, Math.PI),
-      blackPolymerMat
-    );
-    hood.rotation.z = Math.PI / 2;
-    hood.rotation.y = -a;
-    hood.position.set(cx, 0.032, cz);
-    chair.add(hood);
-
-    for (const side of [-0.016, 0.016]) {
-      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.013, 14), rubberMat);
-      wheel.rotation.z = Math.PI / 2;
-      wheel.rotation.y = -a;
-      wheel.position.set(cx - Math.sin(a) * side, 0.026, cz + Math.cos(a) * side);
-      wheel.castShadow = true;
-      chair.add(wheel);
-    }
-
-    addContactShadow(furnitureGroup, shadowTight, cx, -0.15 + cz, 0.12, 0.12, 0.62);
-  }
-  addContactShadow(furnitureGroup, shadowSoft, 0, -0.12, 1.05, 1.05, 0.72);
-
-  // Molded ergonomic seat pan (under-shell + woven fabric cushion)
-  const seatShell = new THREE.Mesh(new RoundedBoxGeometry(0.51, 0.032, 0.49, 4, 0.01), blackPolymerMat);
-  seatShell.position.set(0, 0.436, 0.01);
-  seatShell.castShadow = true;
-  chair.add(seatShell);
-
-  const seatCushion = new THREE.Mesh(createCushionGeometry(0.50, 0.068, 0.485), meshBackMat);
-  seatCushion.position.set(0, 0.478, 0.015);
-  seatCushion.castShadow = true;
-  seatCushion.receiveShadow = true;
-  chair.add(seatCushion);
-
-  // Rear spine bar connecting under-seat to curved backrest
-  const spineCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.41, -0.08),
-    new THREE.Vector3(0, 0.42, -0.26),
-    new THREE.Vector3(0, 0.56, -0.285),
-    new THREE.Vector3(0, 0.76, -0.292),
-  ]);
-  const spine = new THREE.Mesh(new THREE.TubeGeometry(spineCurve, 20, 0.022, 10, false), blackPolymerMat);
-  spine.castShadow = true;
-  chair.add(spine);
-
-  // Contoured curved mesh backrest + perimeter ergonomic polymer frame + lumbar support
+  // Backrest frame + curved breathable black mesh panel
   const backGroup = new THREE.Group();
-  backGroup.position.set(0, 0.795, -0.255);
-  backGroup.rotation.x = -0.09;
-  chair.add(backGroup);
+  backGroup.position.set(0, 0.72, -0.235);
+  backGroup.rotation.x = -0.11;
+  g.add(backGroup);
 
-  const meshPanel = new THREE.Mesh(createCurvedBackrestGeometry(0.455, 0.535), meshBackMat);
+  const bw = 0.47;
+  const bh = 0.46;
+  const meshPanel = new THREE.Mesh(createCurvedBackrestGeometry(bw - 0.03, bh - 0.03), meshBackMat);
   meshPanel.castShadow = true;
   meshPanel.receiveShadow = true;
   backGroup.add(meshPanel);
 
-  // Sculpted outer backrest frame loop
-  const framePts = [
-    new THREE.Vector3(-0.23, -0.265, 0.042),
-    new THREE.Vector3(-0.245, -0.02, 0.048),
-    new THREE.Vector3(-0.215, 0.255, 0.040),
-    new THREE.Vector3(0, 0.282, 0.002),
-    new THREE.Vector3(0.215, 0.255, 0.040),
-    new THREE.Vector3(0.245, -0.02, 0.048),
-    new THREE.Vector3(0.23, -0.265, 0.042),
-    new THREE.Vector3(0, -0.275, 0.008),
-  ];
-  const frameLoop = new THREE.CatmullRomCurve3(framePts, true, 'catmullrom', 0.35);
-  const backFrame = new THREE.Mesh(new THREE.TubeGeometry(frameLoop, 48, 0.017, 10, true), blackPolymerMat);
-  backFrame.castShadow = true;
-  backGroup.add(backFrame);
+  // Perimeter backrest frame
+  const topRail = new THREE.Mesh(new RoundedBoxGeometry(bw, 0.032, 0.028, 3, 0.008), plasticMat);
+  topRail.position.set(0, bh / 2, 0.012);
+  topRail.castShadow = true;
+  backGroup.add(topRail);
 
-  // Horizontal lumbar support bar behind mesh
-  const lumbarCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.225, -0.08, 0.036),
-    new THREE.Vector3(0, -0.08, -0.008),
-    new THREE.Vector3(0.225, -0.08, 0.036),
-  ]);
-  const lumbar = new THREE.Mesh(new THREE.TubeGeometry(lumbarCurve, 18, 0.014, 10, false), blackPolymerMat);
-  backGroup.add(lumbar);
+  const botRail = new THREE.Mesh(new RoundedBoxGeometry(bw, 0.034, 0.028, 3, 0.008), plasticMat);
+  botRail.position.set(0, -bh / 2, 0.012);
+  backGroup.add(botRail);
 
-  // Distinctive thick curved ergonomic armrests (visible left & right in the reference photo!)
   for (const side of [-1, 1]) {
-    const armCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * 0.23, 0.44, -0.06),
-      new THREE.Vector3(side * 0.305, 0.50, -0.10),
-      new THREE.Vector3(side * 0.325, 0.64, -0.06),
-      new THREE.Vector3(side * 0.328, 0.695, 0.04),
-      new THREE.Vector3(side * 0.322, 0.675, 0.16),
-      new THREE.Vector3(side * 0.308, 0.58, 0.22),
-      new THREE.Vector3(side * 0.255, 0.46, 0.15),
-    ]);
-    const armLoop = new THREE.Mesh(new THREE.TubeGeometry(armCurve, 32, 0.023, 12, false), blackPolymerMat);
-    armLoop.scale.set(0.85, 1.0, 1.12);
-    armLoop.castShadow = true;
-    armLoop.receiveShadow = true;
-    chair.add(armLoop);
-
-    // Subtle contoured armrest top pad
-    const pad = new THREE.Mesh(new RoundedBoxGeometry(0.054, 0.022, 0.24, 3, 0.009), blackPolymerMat);
-    pad.position.set(side * 0.28, 0.706, 0.045);
-    pad.castShadow = true;
-    chair.add(pad);
+    const post = new THREE.Mesh(new RoundedBoxGeometry(0.028, bh + 0.02, 0.028, 3, 0.008), plasticMat);
+    post.position.set(side * (bw / 2 - 0.012), 0, 0.022);
+    post.castShadow = true;
+    backGroup.add(post);
   }
 
-  return {
-    furnitureGroup,
-    shadowTight,
-    shadowSoft,
-  };
+  // Spine bracket linking seat to backrest
+  const spine = new THREE.Mesh(new RoundedBoxGeometry(0.11, 0.14, 0.035, 2, 0.008), plasticMat);
+  spine.position.set(0, 0.46, -0.22);
+  spine.rotation.x = 0.25;
+  g.add(spine);
+
+  // Curved black armrests (wider clearance on the man's chair so elbows never clip)
+  const armX = wideArms ? 0.345 : 0.265;
+  const armY = wideArms ? 0.61 : 0.64;
+  for (const side of [-1, 1]) {
+    const armPts = [
+      new THREE.Vector3(side * railX, 0.425, 0.15),
+      new THREE.Vector3(side * armX, 0.49, 0.14),
+      new THREE.Vector3(side * armX, armY, 0.12),
+      new THREE.Vector3(side * armX, armY, -0.18),
+      new THREE.Vector3(side * (bw / 2 - 0.01), armY - 0.02, -0.22),
+    ];
+    const armCurve = new THREE.CatmullRomCurve3(armPts, false, 'catmullrom', 0.22);
+    const armTube = new THREE.Mesh(new THREE.TubeGeometry(armCurve, 22, 0.014, 8, false), plasticMat);
+    armTube.castShadow = true;
+    g.add(armTube);
+  }
+
+  // Ground contact shadow
+  const sh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.76, 0.72),
+    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.62, depthWrite: false })
+  );
+  sh.rotation.x = -Math.PI / 2;
+  sh.position.set(0, 0.003, 0);
+  g.add(sh);
+
+  return g;
+}
+
+/**
+ * Builds a light-grey/white molded shell chair with splayed black legs (for the round table).
+ */
+function buildShellChair(shellMat, blackTubeMat, shadowTex) {
+  const g = new THREE.Group();
+
+  // Molded polypropylene seat pan
+  const seat = new THREE.Mesh(new RoundedBoxGeometry(0.45, 0.028, 0.42, 4, 0.012), shellMat);
+  seat.position.set(0, 0.44, 0.01);
+  seat.castShadow = true;
+  seat.receiveShadow = true;
+  g.add(seat);
+
+  // Curved molded shell backrest
+  const backGeo = new THREE.CylinderGeometry(0.24, 0.22, 0.38, 20, 1, true, Math.PI * 0.68, Math.PI * 0.64);
+  const back = new THREE.Mesh(backGeo, shellMat);
+  back.position.set(0, 0.62, 0.01);
+  back.castShadow = true;
+  back.receiveShadow = true;
+  g.add(back);
+
+  // 4 splayed black legs + cross wire braces
+  const legCorners = [
+    [-0.17, 0.16, -0.23, 0.23],
+    [0.17, 0.16, 0.23, 0.23],
+    [-0.17, -0.16, -0.23, -0.23],
+    [0.17, -0.16, 0.23, -0.23],
+  ];
+  for (const [tx, tz, bx, bz] of legCorners) {
+    const start = new THREE.Vector3(tx, 0.43, tz);
+    const end = new THREE.Vector3(bx, 0, bz);
+    const dir = end.clone().sub(start);
+    const len = dir.length();
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.0085, len, 10), blackTubeMat);
+    leg.position.copy(start).addScaledVector(dir, 0.5);
+    leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().normalize());
+    leg.castShadow = true;
+    g.add(leg);
+  }
+
+  // Cross wire braces between legs
+  for (const [a, b] of [
+    [[-0.20, 0.20, 0.20], [0.20, 0.20, -0.20]],
+    [[0.20, 0.20, 0.20], [-0.20, 0.20, -0.20]],
+  ]) {
+    const p1 = new THREE.Vector3(...a);
+    const p2 = new THREE.Vector3(...b);
+    const d = p2.clone().sub(p1);
+    const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, d.length(), 6), blackTubeMat);
+    wire.position.copy(p1).addScaledVector(d, 0.5);
+    wire.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+    g.add(wire);
+  }
+
+  const sh = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.68, 0.68),
+    new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, opacity: 0.54, depthWrite: false })
+  );
+  sh.rotation.x = -Math.PI / 2;
+  sh.position.y = 0.003;
+  g.add(sh);
+
+  return g;
+}
+
+/**
+ * Builds an open rose-gold / pink anodized aluminum laptop (local +Z faces the user).
+ */
+function buildPinkLaptop(screenVariant = 0) {
+  const g = new THREE.Group();
+
+  const roseGoldMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe29fa5,
+    roughness: 0.26,
+    metalness: 0.72,
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.22,
+  });
+  const keyMat = new THREE.MeshStandardMaterial({ color: 0x1e2024, roughness: 0.55, metalness: 0.08 });
+  const bezelMat = new THREE.MeshStandardMaterial({ color: 0x141619, roughness: 0.35, metalness: 0.15 });
+  const trackpadMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd59298,
+    roughness: 0.22,
+    metalness: 0.65,
+  });
+
+  const w = 0.325;
+  const d = 0.225;
+  const baseH = 0.011;
+
+  // Base chassis
+  const base = new THREE.Mesh(new RoundedBoxGeometry(w, baseH, d, 3, 0.003), roseGoldMat);
+  base.position.y = baseH / 2;
+  base.castShadow = true;
+  base.receiveShadow = true;
+  g.add(base);
+
+  // Recessed dark keyboard well
+  const kbWell = new THREE.Mesh(new THREE.BoxGeometry(w - 0.044, 0.002, 0.105), keyMat);
+  kbWell.position.set(0, baseH + 0.0005, -0.025);
+  g.add(kbWell);
+
+  // Trackpad
+  const trackpad = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.0015, 0.068), trackpadMat);
+  trackpad.position.set(0, baseH + 0.0004, 0.065);
+  g.add(trackpad);
+
+  // Hinge bar at back edge (z = -d/2)
+  const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, w * 0.76, 12), bezelMat);
+  hinge.rotation.z = Math.PI / 2;
+  hinge.position.set(0, baseH + 0.003, -d / 2 + 0.008);
+  g.add(hinge);
+
+  // Open display lid pivoted at hinge (~108 degrees open)
+  const lidPivot = new THREE.Group();
+  lidPivot.position.set(0, baseH + 0.004, -d / 2 + 0.008);
+  lidPivot.rotation.x = -0.32; // tilted slightly back toward -Z
+  g.add(lidPivot);
+
+  const lidH = 0.215;
+  const lidBack = new THREE.Mesh(new RoundedBoxGeometry(w, lidH, 0.006, 3, 0.002), roseGoldMat);
+  lidBack.position.set(0, lidH / 2, 0);
+  lidBack.castShadow = true;
+  lidBack.receiveShadow = true;
+  lidPivot.add(lidBack);
+
+  // Glossy black display bezel on +Z face
+  const bezel = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.008, lidH - 0.008), bezelMat);
+  bezel.position.set(0, lidH / 2, 0.0035);
+  lidPivot.add(bezel);
+
+  // Glowing laptop display screen
+  const screenTex = createLaptopScreenTexture(screenVariant);
+  const screenMat = new THREE.MeshStandardMaterial({
+    map: screenTex,
+    emissiveMap: screenTex,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.65,
+    roughness: 0.16,
+    metalness: 0.05,
+  });
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(w - 0.024, lidH - 0.028), screenMat);
+  screen.position.set(0, lidH / 2 + 0.002, 0.0042);
+  lidPivot.add(screen);
+
+  return g;
+}
+
+/**
+ * Builds a potted indoor green leafy plant (for the corner by the glass door & foreground).
+ */
+function buildPottedPlant({ potRadius = 0.16, potHeight = 0.26, scale = 1.0, leafCount = 26, potColor = 0x6f432b } = {}) {
+  const g = new THREE.Group();
+
+  const potMat = new THREE.MeshStandardMaterial({ color: potColor, roughness: 0.72, metalness: 0.04 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: 0x2c221b, roughness: 0.95 });
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0x2a4526, roughness: 0.8 });
+
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(potRadius, potRadius * 0.76, potHeight, 18), potMat);
+  pot.position.y = potHeight / 2;
+  pot.castShadow = true;
+  pot.receiveShadow = true;
+  g.add(pot);
+
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(potRadius, 0.014, 10, 20), potMat);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = potHeight - 0.01;
+  g.add(rim);
+
+  const soil = new THREE.Mesh(new THREE.CircleGeometry(potRadius * 0.92, 16), soilMat);
+  soil.rotation.x = -Math.PI / 2;
+  soil.position.y = potHeight - 0.02;
+  g.add(soil);
+
+  // Leaf shape geometry
+  const leafShape = new THREE.Shape();
+  leafShape.moveTo(0, 0);
+  leafShape.quadraticCurveTo(0.055, 0.06, 0.042, 0.15);
+  leafShape.quadraticCurveTo(0.018, 0.21, 0, 0.24);
+  leafShape.quadraticCurveTo(-0.018, 0.21, -0.042, 0.15);
+  leafShape.quadraticCurveTo(-0.055, 0.06, 0, 0);
+  const leafGeo = new THREE.ShapeGeometry(leafShape, 6);
+
+  const leafMats = [
+    new THREE.MeshStandardMaterial({ color: 0x224a24, roughness: 0.42, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: 0x2e5e2c, roughness: 0.38, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: 0x1b3c1e, roughness: 0.46, side: THREE.DoubleSide }),
+  ];
+
+  for (let i = 0; i < leafCount; i++) {
+    const t = i / leafCount;
+    const ang = i * 2.39996; // golden angle
+    const tier = Math.floor(t * 3);
+    const stemH = (0.18 + t * 0.56) * scale;
+    const spread = (0.08 + (1 - t * 0.45) * 0.26) * scale;
+
+    const stemPts = [
+      new THREE.Vector3(0, potHeight - 0.03, 0),
+      new THREE.Vector3(Math.cos(ang) * spread * 0.45, potHeight + stemH * 0.58, Math.sin(ang) * spread * 0.45),
+      new THREE.Vector3(Math.cos(ang) * spread, potHeight + stemH, Math.sin(ang) * spread),
+    ];
+    const stemCurve = new THREE.CatmullRomCurve3(stemPts);
+    const stem = new THREE.Mesh(new THREE.TubeGeometry(stemCurve, 8, 0.005 * scale, 5, false), stemMat);
+    stem.castShadow = true;
+    g.add(stem);
+
+    const leaf = new THREE.Mesh(leafGeo, leafMats[i % leafMats.length]);
+    const tip = stemPts[2];
+    leaf.position.copy(tip);
+    leaf.scale.setScalar((0.78 + (tier % 2) * 0.26) * scale);
+    leaf.rotation.set(0.75 + (1 - t) * 0.45, -ang + Math.PI / 2, 0);
+    leaf.castShadow = true;
+    g.add(leaf);
+  }
+
+  return g;
+}
+
+export function buildFurniture(scene, _loader, _onUpdate, maxAnisotropy = 8) {
+  const furnGroup = new THREE.Group();
+  furnGroup.name = 'meetingFurniture';
+  scene.add(furnGroup);
+
+  const oakMaps = createLightOakMaps(maxAnisotropy);
+  const meshMaps = createChairMeshMaps(maxAnisotropy);
+  const shadowSoft = createContactShadowTexture(0.42);
+  const shadowTight = createContactShadowTexture(0.62);
+
+  // --- Shared Materials ---
+  const oakMat = new THREE.MeshPhysicalMaterial({
+    map: oakMaps.map,
+    bumpMap: oakMaps.bumpMap,
+    bumpScale: 0.0025,
+    roughnessMap: oakMaps.roughnessMap,
+    roughness: 0.42,
+    metalness: 0.0,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.35,
+  });
+
+  const whiteMetalMat = new THREE.MeshStandardMaterial({
+    color: 0xeceae5,
+    roughness: 0.34,
+    metalness: 0.22,
+  });
+
+  const blackTubeMat = new THREE.MeshStandardMaterial({
+    color: 0x17191d,
+    roughness: 0.32,
+    metalness: 0.58,
+  });
+
+  const seatMat = new THREE.MeshStandardMaterial({
+    color: 0x1c1e22,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+
+  const meshBackMat = new THREE.MeshStandardMaterial({
+    map: meshMaps.map,
+    bumpMap: meshMaps.bumpMap,
+    bumpScale: 0.006,
+    color: 0x202328,
+    roughness: 0.82,
+    metalness: 0.04,
+    side: THREE.DoubleSide,
+  });
+
+  const plasticMat = new THREE.MeshStandardMaterial({
+    color: 0x1b1d21,
+    roughness: 0.46,
+    metalness: 0.08,
+  });
+
+  const shellMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd6d8dc,
+    roughness: 0.36,
+    metalness: 0.02,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.38,
+    side: THREE.DoubleSide,
+  });
+
+  const chairMats = { blackTubeMat, seatMat, meshBackMat, plasticMat };
+
+  // =========================================================================
+  // 1. LONG RECTANGULAR MEETING TABLE (Left Side)
+  // =========================================================================
+  const tableX = -1.55;
+  const tableZ = -0.55;
+  const tableW = 1.18; // X width: [-2.14, -0.96]
+  const tableL = 4.40; // Z length: [-2.75, +1.65]
+  const tableH = 0.75;
+  const topT = 0.036;
+
+  const longTable = new THREE.Group();
+  longTable.position.set(tableX, 0, tableZ);
+  furnGroup.add(longTable);
+
+  // Tabletop
+  const tabletop = new THREE.Mesh(new RoundedBoxGeometry(tableW, topT, tableL, 3, 0.006), oakMat);
+  tabletop.position.y = tableH - topT / 2;
+  tabletop.castShadow = true;
+  tabletop.receiveShadow = true;
+  longTable.add(tabletop);
+
+  // White square metal H-frame legs (3 pairs along Z)
+  const legH = tableH - topT;
+  const legZPositions = [1.96, 0.0, -1.96];
+  for (const lz of legZPositions) {
+    for (const side of [-1, 1]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.058, legH, 0.058), whiteMetalMat);
+      leg.position.set(side * (tableW / 2 - 0.11), legH / 2, lz);
+      leg.castShadow = true;
+      leg.receiveShadow = true;
+      longTable.add(leg);
+
+      // Subtle floor shadow under each leg
+      const legSh = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.22, 0.22),
+        new THREE.MeshBasicMaterial({ map: shadowTight, transparent: true, opacity: 0.55, depthWrite: false })
+      );
+      legSh.rotation.x = -Math.PI / 2;
+      legSh.position.set(side * (tableW / 2 - 0.11), 0.0025, lz);
+      longTable.add(legSh);
+    }
+    // Upper white crossbar connecting left & right leg
+    const cross = new THREE.Mesh(new THREE.BoxGeometry(tableW - 0.22, 0.042, 0.042), whiteMetalMat);
+    cross.position.set(0, legH - 0.025, lz);
+    longTable.add(cross);
+  }
+
+  // Longitudinal white under-table apron rails (set inward so seated knees never clip)
+  for (const side of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.042, tableL - 0.48), whiteMetalMat);
+    rail.position.set(side * 0.28, legH - 0.025, 0);
+    longTable.add(rail);
+  }
+
+  // Broad soft ambient shadow under the long table
+  const tableFloorSh = new THREE.Mesh(
+    new THREE.PlaneGeometry(tableW + 0.55, tableL + 0.45),
+    new THREE.MeshBasicMaterial({ map: shadowSoft, transparent: true, opacity: 0.45, depthWrite: false })
+  );
+  tableFloorSh.rotation.x = -Math.PI / 2;
+  tableFloorSh.position.set(0, 0.002, 0);
+  longTable.add(tableFloorSh);
+
+  // =========================================================================
+  // 2. TWO OPEN PINK (ROSE-GOLD) LAPTOPS & TABLETOP PROPS
+  // =========================================================================
+  // Both open pink laptops sit near the left/near end of the long table,
+  // directly in front of the man seated at (-2.42, 0, +0.80) facing +X.
+  // Local +Z of buildPinkLaptop faces the user, so rotation.y = -Math.PI / 2 faces -X (toward the man).
+  const laptop1 = buildPinkLaptop(0);
+  laptop1.position.set(-1.76, tableH, 1.00);
+  laptop1.rotation.y = -Math.PI / 2 - 0.18;
+  furnGroup.add(laptop1);
+
+  const laptop2 = buildPinkLaptop(1);
+  laptop2.position.set(-1.74, tableH, 0.48);
+  laptop2.rotation.y = -Math.PI / 2 + 0.24;
+  furnGroup.add(laptop2);
+
+  // White insulated thermos / tumbler next to nearer pink laptop
+  const whiteCeramicMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf1f0ec,
+    roughness: 0.28,
+    metalness: 0.06,
+    clearcoat: 0.45,
+  });
+  const chromeMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, roughness: 0.22, metalness: 0.85 });
+
+  function addThermos(x, z, height = 0.21) {
+    const tg = new THREE.Group();
+    tg.position.set(x, tableH, z);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.034, height, 20), whiteCeramicMat);
+    body.position.y = height / 2;
+    body.castShadow = true;
+    tg.add(body);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.0368, 0.0368, 0.014, 20), chromeMat);
+    band.position.y = height - 0.028;
+    tg.add(band);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.035, 0.026, 20), whiteCeramicMat);
+    cap.position.y = height + 0.012;
+    tg.add(cap);
+    furnGroup.add(tg);
+  }
+  addThermos(-1.88, 1.34, 0.21);
+  addThermos(-1.50, -0.32, 0.19);
+
+  // Wooden/beige tissue boxes with protruding white tissue
+  const tissueBoxMat = new THREE.MeshStandardMaterial({ color: 0xd9be9b, roughness: 0.58 });
+  const tissuePaperMat = new THREE.MeshStandardMaterial({ color: 0xf8f8f6, roughness: 0.9, side: THREE.DoubleSide });
+  function addTissueBox(x, z, rotY = 0) {
+    const bg = new THREE.Group();
+    bg.position.set(x, tableH, z);
+    bg.rotation.y = rotY;
+    const box = new THREE.Mesh(new RoundedBoxGeometry(0.13, 0.085, 0.23, 2, 0.005), tissueBoxMat);
+    box.position.y = 0.0425;
+    box.castShadow = true;
+    box.receiveShadow = true;
+    bg.add(box);
+    const slot = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.004, 0.11), plasticMat);
+    slot.position.y = 0.085;
+    bg.add(slot);
+    const tissue = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.065, 6), tissuePaperMat);
+    tissue.position.set(0, 0.108, 0.01);
+    tissue.rotation.z = 0.22;
+    bg.add(tissue);
+    furnGroup.add(bg);
+  }
+  addTissueBox(-1.26, 0.72, 0.12);
+  addTissueBox(-1.44, -1.95, -0.08);
+
+  // White power strip with adapters & curved power cables along center of table
+  const stripMat = new THREE.MeshStandardMaterial({ color: 0xf0efeb, roughness: 0.38 });
+  const powerStrip = new THREE.Mesh(new RoundedBoxGeometry(0.062, 0.026, 0.28, 2, 0.004), stripMat);
+  powerStrip.position.set(-1.38, tableH + 0.013, 0.14);
+  powerStrip.rotation.y = 0.08;
+  powerStrip.castShadow = true;
+  furnGroup.add(powerStrip);
+
+  // Two black charger adapters plugged into power strip
+  for (const dz of [-0.06, 0.05]) {
+    const plug = new THREE.Mesh(new RoundedBoxGeometry(0.034, 0.038, 0.042, 2, 0.004), plasticMat);
+    plug.position.set(-1.38, tableH + 0.04, 0.14 + dz);
+    plug.castShadow = true;
+    furnGroup.add(plug);
+  }
+
+  // Curved black power cables snaking from power strip toward the two pink laptops
+  const cableCurves = [
+    [
+      new THREE.Vector3(-1.38, tableH + 0.022, 0.19),
+      new THREE.Vector3(-1.46, tableH + 0.005, 0.42),
+      new THREE.Vector3(-1.58, tableH + 0.005, 0.78),
+      new THREE.Vector3(-1.66, tableH + 0.006, 0.96),
+    ],
+    [
+      new THREE.Vector3(-1.38, tableH + 0.022, 0.08),
+      new THREE.Vector3(-1.50, tableH + 0.005, 0.24),
+      new THREE.Vector3(-1.62, tableH + 0.006, 0.44),
+    ],
+    [
+      new THREE.Vector3(-1.38, tableH + 0.012, -0.02),
+      new THREE.Vector3(-1.42, tableH + 0.005, -0.58),
+      new THREE.Vector3(-1.48, tableH + 0.005, -1.18),
+    ],
+  ];
+  for (const pts of cableCurves) {
+    const c = new THREE.CatmullRomCurve3(pts);
+    const cable = new THREE.Mesh(new THREE.TubeGeometry(c, 18, 0.0032, 6, false), plasticMat);
+    furnGroup.add(cable);
+  }
+
+  // Notebook & white papers near the near end of the table
+  const paperMat = new THREE.MeshStandardMaterial({ color: 0xf4f3ef, roughness: 0.85 });
+  const notebook = new THREE.Mesh(new RoundedBoxGeometry(0.18, 0.012, 0.24, 2, 0.002), paperMat);
+  notebook.position.set(-1.86, tableH + 0.006, 1.48);
+  notebook.rotation.y = 0.16;
+  notebook.castShadow = true;
+  furnGroup.add(notebook);
+
+  const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.14, 8), blackTubeMat);
+  pen.rotation.set(0, 0.4, Math.PI / 2);
+  pen.position.set(-1.74, tableH + 0.004, 1.44);
+  furnGroup.add(pen);
+
+  // Smartphone + small black devices (mouse / USB hub)
+  const phoneMat = new THREE.MeshPhysicalMaterial({ color: 0x16181c, roughness: 0.14, clearcoat: 0.9 });
+  const phone = new THREE.Mesh(new RoundedBoxGeometry(0.072, 0.008, 0.148, 2, 0.002), phoneMat);
+  phone.position.set(-1.46, tableH + 0.004, 1.24);
+  phone.rotation.y = -0.35;
+  phone.castShadow = true;
+  furnGroup.add(phone);
+
+  const mouse = new THREE.Mesh(new THREE.SphereGeometry(0.032, 14, 10), plasticMat);
+  mouse.scale.set(0.85, 0.45, 1.35);
+  mouse.position.set(-1.58, tableH + 0.011, 1.18);
+  furnGroup.add(mouse);
+
+  const usbHub = new THREE.Mesh(new RoundedBoxGeometry(0.065, 0.016, 0.11, 2, 0.003), plasticMat);
+  usbHub.position.set(-1.38, tableH + 0.008, 0.48);
+  usbHub.rotation.y = 0.25;
+  furnGroup.add(usbHub);
+
+  // =========================================================================
+  // 3. EIGHT BLACK MESH CANTILEVER CHAIRS ALONG THE LONG TABLE
+  // =========================================================================
+  // 4 chairs on the LEFT side (between left wall and table, facing +X)
+  const leftChairConfigs = [
+    { x: -2.42, z: 0.80, rotY: Math.PI / 2, wideArms: true }, // Man's chair right in front of the 2 pink laptops!
+    { x: -2.38, z: -0.18, rotY: Math.PI / 2 + 0.06 },
+    { x: -2.38, z: -1.16, rotY: Math.PI / 2 - 0.05 },
+    { x: -2.38, z: -2.14, rotY: Math.PI / 2 + 0.04 },
+  ];
+  for (const cfg of leftChairConfigs) {
+    const ch = buildCantileverChair(chairMats, shadowTight, { wideArms: !!cfg.wideArms });
+    ch.position.set(cfg.x, 0, cfg.z);
+    ch.rotation.y = cfg.rotY;
+    furnGroup.add(ch);
+  }
+
+  // 4 chairs on the RIGHT side of the long table (facing -X)
+  const rightChairConfigs = [
+    { x: -0.68, z: 0.88, rotY: -Math.PI / 2 + 0.12 },
+    { x: -0.66, z: -0.10, rotY: -Math.PI / 2 - 0.06 },
+    { x: -0.68, z: -1.08, rotY: -Math.PI / 2 + 0.05 },
+    { x: -0.68, z: -2.06, rotY: -Math.PI / 2 - 0.08 },
+  ];
+  for (const cfg of rightChairConfigs) {
+    const ch = buildCantileverChair(chairMats, shadowTight);
+    ch.position.set(cfg.x, 0, cfg.z);
+    ch.rotation.y = cfg.rotY;
+    furnGroup.add(ch);
+  }
+
+  // =========================================================================
+  // 4. ROUND LIGHT-WOOD TABLE + 4 LIGHT-GREY SHELL CHAIRS (Right Side)
+  // =========================================================================
+  const roundX = 2.15;
+  const roundZ = -0.65;
+  const roundR = 0.72;
+  const roundH = 0.74;
+
+  const roundTable = new THREE.Group();
+  roundTable.position.set(roundX, 0, roundZ);
+  furnGroup.add(roundTable);
+
+  const roundTop = new THREE.Mesh(new THREE.CylinderGeometry(roundR, roundR, 0.032, 42), oakMat);
+  roundTop.position.y = roundH - 0.016;
+  roundTop.castShadow = true;
+  roundTop.receiveShadow = true;
+  roundTable.add(roundTop);
+
+  // Splayed black metal/wood legs for round table
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+    const start = new THREE.Vector3(Math.cos(a) * 0.24, roundH - 0.03, Math.sin(a) * 0.24);
+    const end = new THREE.Vector3(Math.cos(a) * 0.44, 0, Math.sin(a) * 0.44);
+    const d = end.clone().sub(start);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.014, d.length(), 12), blackTubeMat);
+    leg.position.copy(start).addScaledVector(d, 0.5);
+    leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), d.clone().normalize());
+    leg.castShadow = true;
+    roundTable.add(leg);
+  }
+
+  // Crossed support struts under round table
+  for (let i = 0; i < 2; i++) {
+    const a = (i / 2) * Math.PI + Math.PI / 4;
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.66, 8), blackTubeMat);
+    bar.rotation.set(0, a, Math.PI / 2);
+    bar.position.y = 0.34;
+    roundTable.add(bar);
+  }
+
+  const roundSh = new THREE.Mesh(
+    new THREE.PlaneGeometry(roundR * 2.3, roundR * 2.3),
+    new THREE.MeshBasicMaterial({ map: shadowSoft, transparent: true, opacity: 0.46, depthWrite: false })
+  );
+  roundSh.rotation.x = -Math.PI / 2;
+  roundSh.position.y = 0.002;
+  roundTable.add(roundSh);
+
+  // 4 light-grey/white shell chairs arranged around the round table
+  const shellAngles = [0.55, 2.15, 3.65, 5.25];
+  for (const ang of shellAngles) {
+    const dist = 0.88;
+    const ch = buildShellChair(shellMat, blackTubeMat, shadowTight);
+    ch.position.set(roundX + Math.cos(ang) * dist, 0, roundZ + Math.sin(ang) * dist);
+    ch.lookAt(roundX, 0, roundZ);
+    furnGroup.add(ch);
+  }
+
+  // Small round side table just behind the round table (visible in photo)
+  const sideTable = new THREE.Group();
+  sideTable.position.set(1.25, 0, -1.92);
+  furnGroup.add(sideTable);
+  const sideTop = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.024, 28), oakMat);
+  sideTop.position.y = 0.60;
+  sideTop.castShadow = true;
+  sideTable.add(sideTop);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * Math.PI * 2;
+    const sLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.009, 0.60, 8), blackTubeMat);
+    sLeg.position.set(Math.cos(a) * 0.14, 0.30, Math.sin(a) * 0.14);
+    sideTable.add(sLeg);
+  }
+
+  // =========================================================================
+  // 5. POTTED GREEN PLANTS (Left Corner Near Glass Door + Foreground Corners)
+  // =========================================================================
+  // Potted plant in left corner near the glass door
+  const cornerPlantLeft = buildPottedPlant({ potRadius: 0.15, potHeight: 0.26, scale: 1.08, leafCount: 28, potColor: 0x6b3e26 });
+  cornerPlantLeft.position.set(-3.32, 0, 2.86);
+  furnGroup.add(cornerPlantLeft);
+
+  // Small potted plant in far back-left corner by the windows
+  const farLeftPlant = buildPottedPlant({ potRadius: 0.13, potHeight: 0.22, scale: 0.82, leafCount: 20, potColor: 0x3b3e42 });
+  farLeftPlant.position.set(-3.18, 0, -2.98);
+  furnGroup.add(farLeftPlant);
+
+  // Large leafy foreground plants (bottom-left and bottom-right corners, framing wide shot)
+  const fgLeftPlant = buildPottedPlant({ potRadius: 0.19, potHeight: 0.34, scale: 1.32, leafCount: 24, potColor: 0x34383d });
+  fgLeftPlant.position.set(-2.55, 0, 3.05);
+  furnGroup.add(fgLeftPlant);
+
+  const fgRightPlant = buildPottedPlant({ potRadius: 0.19, potHeight: 0.34, scale: 1.36, leafCount: 26, potColor: 0x34383d });
+  fgRightPlant.position.set(2.55, 0, 3.05);
+  furnGroup.add(fgRightPlant);
+
+  return { shadowTight };
 }

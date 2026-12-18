@@ -2,681 +2,618 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import {
   createPlasterMaps,
-  createFloorTileMaps,
+  createMeetingFloorTileMaps,
+  createCeilingTileMaps,
   createWoodMaps,
+  createAbstractWallArtTexture,
+  createDuskExteriorTexture,
   createLinearAOTexture,
 } from './textures.js';
 
-export const ROOM_DIMS = { w: 4.6, d: 4.0, h: 2.75 };
-
-function makeDiffuserTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(256, 128, 22, 256, 128, 260);
-  g.addColorStop(0, '#fffdf8');
-  g.addColorStop(0.55, '#fff6e4');
-  g.addColorStop(0.88, '#eadec8');
-  g.addColorStop(1, '#cfc2ac');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 256);
-
-  // Subtle micro-prismatic LED diffuser grid
-  ctx.strokeStyle = 'rgba(180,165,140,0.09)';
-  ctx.lineWidth = 1;
-  for (let x = 0; x < 512; x += 8) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 256);
-    ctx.stroke();
-  }
-  for (let y = 0; y < 256; y += 8) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(512, y);
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function makeFramedArtTexture() {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 640;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#f2ede4';
-  ctx.fillRect(0, 0, 512, 640);
-
-  // Subtle architectural line-art / muted mid-century office print
-  ctx.fillStyle = '#ddd4c5';
-  ctx.fillRect(46, 52, 420, 536);
-  ctx.fillStyle = '#c2b29c';
-  ctx.beginPath();
-  ctx.arc(256, 250, 122, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = '#3c4558';
-  ctx.fillRect(110, 340, 292, 168);
-  ctx.fillStyle = '#8b6c4c';
-  ctx.fillRect(150, 210, 88, 210);
-  ctx.strokeStyle = '#f2ede4';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(46, 52, 420, 536);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+export const ROOM_DIMS = { w: 7.4, d: 6.8, h: 2.95 };
 
 /**
- * Extruded architectural skirting profile (base plinth + cove step + bullnose top lip).
+ * Builds a square white louvered ceiling AC vent cassette embedded in the suspended grid.
  */
-function makeSkirtingMesh(length, mat) {
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.lineTo(0.019, 0);
-  shape.lineTo(0.019, 0.072);
-  shape.quadraticCurveTo(0.019, 0.084, 0.013, 0.090);
-  shape.lineTo(0.011, 0.098);
-  shape.quadraticCurveTo(0.008, 0.106, 0, 0.106);
-  shape.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: length,
-    bevelEnabled: false,
-    curveSegments: 6,
-  });
-  // Center along Z, then rotate so extrusion runs along local X and profile faces +Z
-  geo.translate(0, 0, -length / 2);
-  geo.rotateY(Math.PI / 2);
-  geo.computeVertexNormals();
-
-  const m = new THREE.Mesh(geo, mat);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  return m;
-}
-
-/**
- * Extruded ceiling cornice cove strip.
- */
-function makeCorniceMesh(length, mat) {
-  const shape = new THREE.Shape();
-  shape.moveTo(0, 0);
-  shape.lineTo(0.042, 0);
-  shape.lineTo(0.042, -0.012);
-  shape.quadraticCurveTo(0.022, -0.018, 0.014, -0.036);
-  shape.lineTo(0, -0.044);
-  shape.closePath();
-
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: length,
-    bevelEnabled: false,
-    curveSegments: 6,
-  });
-  geo.translate(0, 0, -length / 2);
-  geo.rotateY(Math.PI / 2);
-  geo.computeVertexNormals();
-  const m = new THREE.Mesh(geo, mat);
-  m.receiveShadow = true;
-  return m;
-}
-
-/**
- * Builds a realistic twin wall power socket with switches and optional plugged-in cable plug.
- */
-function buildWallSocket(withPlug = false) {
+function buildCeilingACVent() {
   const g = new THREE.Group();
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0xf1eee9, roughness: 0.32, metalness: 0.04 });
-  const recessMat = new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 0.85 });
-  const redAccent = new THREE.MeshStandardMaterial({ color: 0xb93c2d, roughness: 0.4 });
-  const plugMat = new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.45, metalness: 0.06 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xeae7e0, roughness: 0.42, metalness: 0.08 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x242629, roughness: 0.78, metalness: 0.12 });
 
-  const plate = new THREE.Mesh(new RoundedBoxGeometry(0.146, 0.086, 0.012, 3, 0.003), plateMat);
-  plate.position.z = 0.006;
-  plate.castShadow = true;
-  plate.receiveShadow = true;
-  g.add(plate);
+  const outer = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.022, 0.58), whiteMat);
+  g.add(outer);
 
-  // Subtle wall contact shadow frame behind plate
-  const backShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.16, 0.1),
-    new THREE.MeshBasicMaterial({ color: 0x1f1913, transparent: true, opacity: 0.22, depthWrite: false })
-  );
-  backShadow.position.set(0, -0.003, 0.0008);
-  g.add(backShadow);
+  const cavity = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.46), darkMat);
+  cavity.position.y = -0.002;
+  g.add(cavity);
 
-  for (const sx of [-0.035, 0.035]) {
-    // 3-pin socket slots
-    const earth = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.010, 0.002), recessMat);
-    earth.position.set(sx, 0.014, 0.0122);
-    g.add(earth);
-    for (const dx of [-0.011, 0.011]) {
-      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.0045, 0.002), recessMat);
-      slot.position.set(sx + dx, -0.006, 0.0122);
-      g.add(slot);
+  // Concentric stepped louver frames
+  for (const s of [0.44, 0.34, 0.24]) {
+    const barThick = 0.018;
+    const h = 0.016;
+    const frameParts = [
+      [0, -0.012, -s / 2, s, h, barThick],
+      [0, -0.012, s / 2, s, h, barThick],
+      [-s / 2, -0.012, 0, barThick, h, s],
+      [s / 2, -0.012, 0, barThick, h, s],
+    ];
+    for (const [x, y, z, w, hh, d] of frameParts) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, hh, d), whiteMat);
+      m.position.set(x, y, z);
+      g.add(m);
     }
-    // Rocker switch
-    const sw = new THREE.Mesh(new RoundedBoxGeometry(0.012, 0.022, 0.006, 2, 0.001), plateMat);
-    sw.position.set(sx + (sx < 0 ? -0.026 : 0.026), 0.006, 0.013);
-    sw.rotation.x = -0.18;
-    g.add(sw);
-    const dot = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.003, 0.002), redAccent);
-    dot.position.set(sx + (sx < 0 ? -0.026 : 0.026), 0.014, 0.0155);
-    g.add(dot);
   }
-
-  if (withPlug) {
-    // Molded black power plug inserted into the left outlet
-    const plugBody = new THREE.Mesh(new RoundedBoxGeometry(0.044, 0.048, 0.026, 3, 0.004), plugMat);
-    plugBody.position.set(-0.035, 0.003, 0.024);
-    plugBody.castShadow = true;
-    g.add(plugBody);
-    const strain = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.005, 0.028, 10), plugMat);
-    strain.position.set(-0.035, -0.032, 0.022);
-    g.add(strain);
-  }
+  const centerCap = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.016, 0.14), whiteMat);
+  centerCap.position.y = -0.012;
+  g.add(centerCap);
   return g;
 }
 
 /**
- * Builds a crisp 2-gang light switch beside the office door.
+ * Builds a glass cylinder pendant lamp hanging on a black cord over the long meeting table.
  */
-function buildLightSwitch() {
+function buildPendantLamp(cordLength, glowMat, metalMat) {
   const g = new THREE.Group();
-  const plateMat = new THREE.MeshStandardMaterial({ color: 0xf2efe9, roughness: 0.34, metalness: 0.04 });
-  const plate = new THREE.Mesh(new RoundedBoxGeometry(0.086, 0.086, 0.011, 3, 0.003), plateMat);
-  plate.position.z = 0.0055;
-  plate.castShadow = true;
-  plate.receiveShadow = true;
-  g.add(plate);
 
-  for (const sx of [-0.014, 0.014]) {
-    const rocker = new THREE.Mesh(new RoundedBoxGeometry(0.018, 0.036, 0.008, 2, 0.0015), plateMat);
-    rocker.position.set(sx, 0, 0.012);
-    rocker.rotation.x = 0.16;
-    g.add(rocker);
-  }
+  // Ceiling canopy
+  const canopy = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.062, 0.028, 20), metalMat);
+  canopy.position.y = -0.014;
+  g.add(canopy);
+
+  // Suspension cord
+  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, cordLength, 10), metalMat);
+  cord.position.y = -cordLength / 2;
+  g.add(cord);
+
+  const fixtureY = -cordLength;
+
+  // Black upper metal collar & cap
+  const topCap = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.056, 0.065, 22), metalMat);
+  topCap.position.y = fixtureY - 0.032;
+  g.add(topCap);
+
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.006, 10, 24), metalMat);
+  ring.rotation.x = Math.PI / 2;
+  ring.position.y = fixtureY - 0.072;
+  g.add(ring);
+
+  // Inner frosted glowing cylinder
+  const innerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.046, 0.24, 22), glowMat);
+  innerCore.position.y = fixtureY - 0.185;
+  g.add(innerCore);
+
+  // Outer clear/smoked glass cylinder
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.12,
+    metalness: 0.02,
+    transparent: true,
+    opacity: 0.36,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
+    depthWrite: false,
+  });
+  const glassShade = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.27, 24, 1, true), glassMat);
+  glassShade.position.y = fixtureY - 0.19;
+  g.add(glassShade);
+
   return g;
 }
 
 /**
- * Builds an authentic office door assembly: architrave trim, recessed jamb, dark shadow gap,
- * panelled wood leaf, brushed stainless lever handle, hinges, kickplate, and threshold.
+ * Builds a wall-mounted white split AC unit above the left glass door.
  */
-function buildOfficeDoor(doorWoodMaps) {
+function buildSplitACUnit() {
   const g = new THREE.Group();
-  const doorW = 0.86;
-  const doorH = 2.06;
-  const leafT = 0.042;
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0xefede6, roughness: 0.34, metalness: 0.06 });
+  const ventMat = new THREE.MeshStandardMaterial({ color: 0x26282c, roughness: 0.72 });
+  const badgeMat = new THREE.MeshStandardMaterial({ color: 0x8e9299, roughness: 0.3, metalness: 0.5 });
 
-  const doorMat = new THREE.MeshPhysicalMaterial({
-    map: doorWoodMaps.map,
-    bumpMap: doorWoodMaps.bumpMap,
-    bumpScale: 0.006,
-    roughnessMap: doorWoodMaps.roughnessMap,
-    roughness: 1.0,
-    clearcoat: 0.18,
-    clearcoatRoughness: 0.42,
-  });
-  const trimMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd8cec0,
-    roughness: 0.52,
-    clearcoat: 0.12,
-    clearcoatRoughness: 0.5,
-  });
-  const shadowGapMat = new THREE.MeshBasicMaterial({ color: 0x120f0c });
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0xd2d6dc, roughness: 0.24, metalness: 0.88 });
-  const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x383a3e, roughness: 0.35, metalness: 0.78 });
+  const body = new THREE.Mesh(new RoundedBoxGeometry(1.36, 0.33, 0.25, 4, 0.035), bodyMat);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  g.add(body);
 
-  // Outer architrave casing (left, right, top)
-  const casingW = 0.068;
-  const casingD = 0.022;
-  for (const sx of [-1, 1]) {
-    const jambTrim = new THREE.Mesh(
-      new RoundedBoxGeometry(casingD, doorH + casingW, casingW, 2, 0.003),
-      trimMat
-    );
-    jambTrim.position.set(casingD / 2, (doorH + casingW) / 2, sx * (doorW / 2 + casingW / 2 + 0.008));
-    jambTrim.castShadow = true;
-    jambTrim.receiveShadow = true;
-    g.add(jambTrim);
-  }
-  const headerTrim = new THREE.Mesh(
-    new RoundedBoxGeometry(casingD, casingW, doorW + casingW * 2 + 0.016, 2, 0.003),
-    trimMat
-  );
-  headerTrim.position.set(casingD / 2, doorH + casingW / 2 + 0.008, 0);
-  headerTrim.castShadow = true;
-  headerTrim.receiveShadow = true;
-  g.add(headerTrim);
+  // Subtle horizontal intake seam
+  const seam = new THREE.Mesh(new THREE.BoxGeometry(1.30, 0.008, 0.008), ventMat);
+  seam.position.set(0, 0.02, 0.124);
+  g.add(seam);
 
-  // Dark shadow reveal lining behind/around door leaf
-  const gapBack = new THREE.Mesh(
-    new THREE.BoxGeometry(0.01, doorH + 0.014, doorW + 0.016),
-    shadowGapMat
-  );
-  gapBack.position.set(0.005, (doorH + 0.014) / 2, 0);
-  g.add(gapBack);
+  // Lower air outlet slot + louver blade
+  const slot = new THREE.Mesh(new THREE.BoxGeometry(1.16, 0.045, 0.03), ventMat);
+  slot.position.set(0, -0.105, 0.115);
+  g.add(slot);
 
-  // Door leaf (inset slightly for real depth & shadow gap)
-  const leaf = new THREE.Mesh(
-    new RoundedBoxGeometry(leafT, doorH - 0.006, doorW - 0.006, 3, 0.003),
-    doorMat
-  );
-  leaf.position.set(leafT / 2 + 0.004, (doorH - 0.006) / 2 + 0.005, 0);
-  leaf.castShadow = true;
-  leaf.receiveShadow = true;
-  g.add(leaf);
+  const louver = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.012, 0.036), bodyMat);
+  louver.position.set(0, -0.118, 0.126);
+  louver.rotation.x = 0.38;
+  g.add(louver);
 
-  // Architectural recessed bevelled panels (upper tall panel + lower panel)
-  const panelFrameMat = new THREE.MeshPhysicalMaterial({
-    map: doorWoodMaps.map,
-    bumpMap: doorWoodMaps.bumpMap,
-    bumpScale: 0.005,
-    color: 0xd9cebe,
-    roughness: 0.56,
-    clearcoat: 0.14,
-  });
-  for (const [py, ph] of [[1.42, 0.86], [0.56, 0.54]]) {
-    const pw = 0.58;
-    const groove = new THREE.Mesh(new THREE.BoxGeometry(0.004, ph + 0.02, pw + 0.02), shadowGapMat);
-    groove.position.set(leafT + 0.0045, py, 0);
-    g.add(groove);
-    const panel = new THREE.Mesh(new RoundedBoxGeometry(0.008, ph, pw, 2, 0.002), panelFrameMat);
-    panel.position.set(leafT + 0.0055, py, 0);
-    panel.receiveShadow = true;
-    g.add(panel);
-  }
-
-  // Brushed stainless kickplate along bottom of door
-  const kick = new THREE.Mesh(new RoundedBoxGeometry(0.003, 0.18, doorW - 0.03, 2, 0.001), steelMat);
-  kick.position.set(leafT + 0.005, 0.10, 0);
-  kick.receiveShadow = true;
-  g.add(kick);
-
-  // Brushed aluminum floor threshold strip
-  const thresh = new THREE.Mesh(new RoundedBoxGeometry(0.058, 0.007, doorW + 0.01, 2, 0.002), steelMat);
-  thresh.position.set(0.028, 0.0035, 0);
-  thresh.receiveShadow = true;
-  g.add(thresh);
-
-  // 3 Barrel hinges on far side (-Z)
-  for (const hy of [0.34, 1.05, 1.76]) {
-    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.088, 12), darkSteelMat);
-    hinge.position.set(leafT + 0.006, hy, -doorW / 2 + 0.002);
-    g.add(hinge);
-  }
-
-  // Brushed stainless lever handle on rose + keyhole escutcheon (latch side +Z)
-  const handleZ = doorW / 2 - 0.082;
-  const handleY = 0.99;
-  const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.029, 0.009, 24), steelMat);
-  rose.rotation.z = Math.PI / 2;
-  rose.position.set(leafT + 0.008, handleY, handleZ);
-  g.add(rose);
-
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.044, 16), steelMat);
-  neck.rotation.z = Math.PI / 2;
-  neck.position.set(leafT + 0.03, handleY, handleZ);
-  g.add(neck);
-
-  // Ergonomic curved lever bar pointing away from jamb (-Z)
-  const leverCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(leafT + 0.052, handleY, handleZ),
-    new THREE.Vector3(leafT + 0.054, handleY, handleZ - 0.055),
-    new THREE.Vector3(leafT + 0.048, handleY, handleZ - 0.118),
-  ]);
-  const lever = new THREE.Mesh(new THREE.TubeGeometry(leverCurve, 16, 0.0085, 12, false), steelMat);
-  lever.castShadow = true;
-  g.add(lever);
-
-  // Keyhole escutcheon below rose
-  const esc = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.024, 0.008, 20), steelMat);
-  esc.rotation.z = Math.PI / 2;
-  esc.position.set(leafT + 0.0075, handleY - 0.072, handleZ);
-  g.add(esc);
-  const keyhole = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.015, 0.005), shadowGapMat);
-  keyhole.position.set(leafT + 0.012, handleY - 0.072, handleZ);
-  g.add(keyhole);
+  // Small center brand emblem
+  const badge = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.016, 0.006), badgeMat);
+  badge.position.set(0, 0.055, 0.125);
+  g.add(badge);
 
   return g;
 }
 
 /**
- * Builds the entire closed, architecturally detailed room shell.
+ * Builds a small 3D dusk-lit tree/shrub cluster for the outdoor terrace outside the windows.
  */
+function buildOutdoorTree(x, z, scale = 1.0) {
+  const g = new THREE.Group();
+  g.position.set(x, 0, z);
+
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b332c, roughness: 0.9 });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06 * scale, 0.09 * scale, 1.3 * scale, 8), trunkMat);
+  trunk.position.y = 0.65 * scale;
+  g.add(trunk);
+
+  const leafColors = [0x244235, 0x2f5440, 0x1e382e, 0x395f48];
+  const clusters = [
+    [0, 1.55, 0, 0.62],
+    [-0.38, 1.32, 0.18, 0.46],
+    [0.42, 1.38, -0.15, 0.48],
+    [0.12, 1.92, 0.1, 0.44],
+    [-0.22, 1.78, -0.22, 0.42],
+  ];
+  clusters.forEach(([cx, cy, cz, r], i) => {
+    const mat = new THREE.MeshStandardMaterial({ color: leafColors[i % leafColors.length], roughness: 0.85 });
+    const blob = new THREE.Mesh(new THREE.DodecahedronGeometry(r * scale, 1), mat);
+    blob.position.set(cx * scale, cy * scale, cz * scale);
+    g.add(blob);
+  });
+  return g;
+}
+
 export function buildRoom(scene, maxAnisotropy = 8) {
-  const { w: roomW, d: roomD, h: roomH } = ROOM_DIMS;
+  const { w, d, h } = ROOM_DIMS;
+  const hw = w / 2;
+  const hd = d / 2;
+
   const roomGroup = new THREE.Group();
-  roomGroup.name = 'roomGroup';
+  roomGroup.name = 'meetingRoomShell';
   scene.add(roomGroup);
 
   const plasterMaps = createPlasterMaps(maxAnisotropy);
-  const floorMaps = createFloorTileMaps(maxAnisotropy);
-  const skirtingMaps = createWoodMaps('skirting', maxAnisotropy);
-  const doorWoodMaps = createWoodMaps('door', maxAnisotropy);
-  const linearAO = createLinearAOTexture(0.24);
-  const cornerAO = createLinearAOTexture(0.18);
+  const floorMaps = createMeetingFloorTileMaps(maxAnisotropy);
+  const ceilingMaps = createCeilingTileMaps(maxAnisotropy);
+  const walnutMaps = createWoodMaps('door', maxAnisotropy);
+  const artTex = createAbstractWallArtTexture(maxAnisotropy);
+  const duskTex = createDuskExteriorTexture(maxAnisotropy);
+  const aoTex = createLinearAOTexture(0.24);
 
-  const wallMat = new THREE.MeshStandardMaterial({
+  // --- Materials ---
+  const leftWallMat = new THREE.MeshStandardMaterial({
     map: plasterMaps.map,
     bumpMap: plasterMaps.bumpMap,
-    bumpScale: 0.0045,
-    roughnessMap: plasterMaps.roughnessMap,
-    roughness: 1.0,
+    bumpScale: 0.0025,
+    color: 0xa4a6aa,
+    roughness: 0.84,
     metalness: 0.0,
-    envMapIntensity: 0.42,
+    side: THREE.FrontSide,
   });
 
-  const ceilingMat = new THREE.MeshStandardMaterial({
+  const lightWallMat = new THREE.MeshStandardMaterial({
+    map: plasterMaps.map,
+    bumpMap: plasterMaps.bumpMap,
+    bumpScale: 0.0025,
+    color: 0xd8d7d3,
+    roughness: 0.84,
+    metalness: 0.0,
+    side: THREE.FrontSide,
+  });
+
+  const charcoalWallMat = new THREE.MeshStandardMaterial({
     map: plasterMaps.map,
     bumpMap: plasterMaps.bumpMap,
     bumpScale: 0.003,
-    color: 0xf7f4ee,
-    roughness: 0.92,
-    metalness: 0.0,
-    envMapIntensity: 0.35,
+    color: 0x2c3037,
+    roughness: 0.82,
+    metalness: 0.04,
+    side: THREE.FrontSide,
   });
 
   const floorMat = new THREE.MeshPhysicalMaterial({
     map: floorMaps.map,
     bumpMap: floorMaps.bumpMap,
-    bumpScale: 0.009,
+    bumpScale: 0.0025,
     roughnessMap: floorMaps.roughnessMap,
-    roughness: 1.0,
+    roughness: 0.88,
     metalness: 0.02,
-    clearcoat: 0.58,
-    clearcoatRoughness: 0.14,
-    reflectivity: 0.72,
-    envMapIntensity: 1.15,
+    clearcoat: 0.78,
+    clearcoatRoughness: 0.12,
+    reflectivity: 0.85,
+    envMapIntensity: 1.12,
   });
 
-  const skirtingMat = new THREE.MeshPhysicalMaterial({
-    map: skirtingMaps.map,
-    bumpMap: skirtingMaps.bumpMap,
-    bumpScale: 0.005,
-    roughnessMap: skirtingMaps.roughnessMap,
-    roughness: 1.0,
-    clearcoat: 0.16,
-    clearcoatRoughness: 0.4,
+  const blackMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x17191d,
+    roughness: 0.36,
+    metalness: 0.55,
   });
 
-  const corniceMat = new THREE.MeshStandardMaterial({
-    color: 0xf1ece3,
-    roughness: 0.78,
-    metalness: 0.0,
+  const skirtMat = new THREE.MeshStandardMaterial({
+    color: 0xcfcac0,
+    roughness: 0.45,
+    metalness: 0.04,
   });
 
-  // Floor
-  const floorGeo = new THREE.PlaneGeometry(roomW, roomD);
-  const floor = new THREE.Mesh(floorGeo, floorMat);
+  const walnutMat = new THREE.MeshStandardMaterial({
+    map: walnutMaps.map,
+    bumpMap: walnutMaps.bumpMap,
+    bumpScale: 0.004,
+    roughness: 0.52,
+    metalness: 0.04,
+  });
+
+  // --- 1. Glossy Cream/Beige Tiled Floor ---
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   roomGroup.add(floor);
 
-  // Exterior translucent floor underside + outline
-  const floorShell = new THREE.Mesh(
-    floorGeo,
-    new THREE.MeshBasicMaterial({ color: 0x9b948a, side: THREE.BackSide, transparent: true, opacity: 0.18, depthWrite: false })
-  );
-  floor.add(floorShell);
-  floor.add(
-    new THREE.LineSegments(
-      new THREE.EdgesGeometry(floorGeo),
-      new THREE.LineBasicMaterial({ color: 0x8a867d, transparent: true, opacity: 0.45 })
-    )
-  );
-
-  // Walls helper (opaque inside, subtle architectural cutaway shell from outside)
-  function addWall(w, h, x, y, z, ry, { skipDoorZone = false } = {}) {
-    const geo = new THREE.PlaneGeometry(w, h);
-    const m = new THREE.Mesh(geo, wallMat);
-    m.position.set(x, y, z);
-    m.rotation.y = ry;
-    m.receiveShadow = true;
-    roomGroup.add(m);
-
-    const shell = new THREE.Mesh(
-      geo,
-      new THREE.MeshBasicMaterial({
-        color: 0xc2bbb1,
-        side: THREE.BackSide,
-        transparent: true,
-        opacity: 0.075,
-        depthWrite: false,
-      })
-    );
-    m.add(shell);
-
-    const outline = new THREE.LineSegments(
-      new THREE.EdgesGeometry(geo),
-      new THREE.LineBasicMaterial({ color: 0x8a867d, transparent: true, opacity: 0.42 })
-    );
-    m.add(outline);
-
-    // Subtle wall-floor AO strip (above skirting) & wall-ceiling AO strip
-    const floorAO = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, 0.34),
-      new THREE.MeshBasicMaterial({ map: linearAO, transparent: true, depthWrite: false })
-    );
-    floorAO.position.set(0, -h / 2 + 0.17, 0.002);
-    m.add(floorAO);
-
-    const ceilAO = new THREE.Mesh(
-      new THREE.PlaneGeometry(w, 0.28),
-      new THREE.MeshBasicMaterial({ map: linearAO, transparent: true, depthWrite: false })
-    );
-    ceilAO.rotation.z = Math.PI;
-    ceilAO.position.set(0, h / 2 - 0.14, 0.002);
-    m.add(ceilAO);
-
-    // Subtle vertical corner AO on left & right ends of each wall
-    for (const side of [-1, 1]) {
-      const cAO = new THREE.Mesh(
-        new THREE.PlaneGeometry(h, 0.26),
-        new THREE.MeshBasicMaterial({ map: cornerAO, transparent: true, depthWrite: false })
-      );
-      cAO.rotation.z = side < 0 ? -Math.PI / 2 : Math.PI / 2;
-      cAO.position.set(side * (w / 2 - 0.13), 0, 0.0022);
-      m.add(cAO);
-    }
-
-    // Profiled skirting board
-    if (skipDoorZone) {
-      // Door on left wall centered at world z = 0.85, opening width ~1.01m -> wall local x is -z!
-      // Wall at (-roomW/2, h/2, 0) rotated +PI/2 around Y: local +X maps to world -Z!
-      // World z = 0.85 => local x = -0.85. Door architrave covers local x in [-1.36, -0.34].
-      const seg1Len = 0.64; // local x: -2.0 to -1.36
-      const sk1 = makeSkirtingMesh(seg1Len, skirtingMat);
-      sk1.position.set(-2.0 + seg1Len / 2, -h / 2, 0.001);
-      m.add(sk1);
-
-      const seg2Len = 2.34; // local x: -0.34 to +2.0
-      const sk2 = makeSkirtingMesh(seg2Len, skirtingMat);
-      sk2.position.set(-0.34 + seg2Len / 2, -h / 2, 0.001);
-      m.add(sk2);
-    } else {
-      const sk = makeSkirtingMesh(w, skirtingMat);
-      sk.position.set(0, -h / 2, 0.001);
-      m.add(sk);
-    }
-
-    return m;
-  }
-
-  addWall(roomW, roomH, 0, roomH / 2, -roomD / 2, 0); // Back wall
-  addWall(roomW, roomH, 0, roomH / 2, roomD / 2, Math.PI); // Front wall
-  addWall(roomD, roomH, -roomW / 2, roomH / 2, 0, Math.PI / 2, { skipDoorZone: true }); // Left wall
-  addWall(roomD, roomH, roomW / 2, roomH / 2, 0, -Math.PI / 2); // Right wall
-
-  // --- Ceiling Group (toggled by Ceiling switch & Top-Down view) ---
-  const ceilingGroup = new THREE.Group();
-  roomGroup.add(ceilingGroup);
-
-  const ceilGeo = new THREE.PlaneGeometry(roomW, roomD);
-  const ceiling = new THREE.Mesh(ceilGeo, ceilingMat);
-  ceiling.rotation.x = Math.PI / 2;
-  ceiling.position.y = roomH;
-  ceiling.receiveShadow = true;
-  ceilingGroup.add(ceiling);
-
-  const ceilShell = new THREE.Mesh(
-    ceilGeo,
-    new THREE.MeshBasicMaterial({ color: 0xc8c2b9, side: THREE.BackSide, transparent: true, opacity: 0.06, depthWrite: false })
-  );
-  ceiling.add(ceilShell);
-  ceiling.add(
-    new THREE.LineSegments(
-      new THREE.EdgesGeometry(ceilGeo),
-      new THREE.LineBasicMaterial({ color: 0x8a867d, transparent: true, opacity: 0.35 })
-    )
-  );
-
-  // Perimeter ceiling cornice moulding
-  const corniceConfigs = [
-    [roomW, 0, roomH, -roomD / 2, 0],
-    [roomW, 0, roomH, roomD / 2, Math.PI],
-    [roomD, -roomW / 2, roomH, 0, Math.PI / 2],
-    [roomD, roomW / 2, roomH, 0, -Math.PI / 2],
+  // Subtle wall-floor contact AO strips
+  const aoMat = new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false });
+  const aoConfigs = [
+    [0, 0.002, -hd + 0.14, w, 0.28, -Math.PI / 2, 0],
+    [-hw + 0.14, 0.002, 0, d, 0.28, -Math.PI / 2, Math.PI / 2],
+    [hw - 0.14, 0.002, 0, d, 0.28, -Math.PI / 2, -Math.PI / 2],
   ];
-  for (const [len, cx, cy, cz, ry] of corniceConfigs) {
-    const cor = makeCorniceMesh(len, corniceMat);
-    cor.position.set(cx, cy, cz);
-    cor.rotation.y = ry;
-    ceilingGroup.add(cor);
+  for (const [x, y, z, pw, pd, rx, rz] of aoConfigs) {
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd), aoMat);
+    strip.position.set(x, y, z);
+    strip.rotation.x = rx;
+    strip.rotation.z = rz;
+    roomGroup.add(strip);
   }
 
-  // Main Recessed LED Ceiling Light Fitting (aluminum bezel + dark reveal + opal diffuser)
-  const fixture = new THREE.Group();
-  fixture.position.set(0.02, roomH, 0.08);
-  ceilingGroup.add(fixture);
+  // --- 2. Left Wall (Grey Wall + Glass Door with White Blind + Split AC + Wood Accent Strip) ---
+  const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(d, h), leftWallMat);
+  leftWall.position.set(-hw, h / 2, 0);
+  leftWall.rotation.y = Math.PI / 2;
+  leftWall.receiveShadow = true;
+  roomGroup.add(leftWall);
 
-  const alumMat = new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.28, metalness: 0.82 });
-  const recessHousingMat = new THREE.MeshStandardMaterial({ color: 0x3a3c40, roughness: 0.72 });
-  const diffuserTex = makeDiffuserTexture();
-  const diffuserMat = new THREE.MeshStandardMaterial({
-    map: diffuserTex,
-    color: 0xffffff,
-    emissive: 0xfff3dc,
-    emissiveMap: diffuserTex,
-    emissiveIntensity: 1.55,
-    roughness: 0.26,
+  // Left skirting baseboard
+  const leftSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.11, d), skirtMat);
+  leftSkirt.position.set(-hw + 0.012, 0.055, 0);
+  leftSkirt.receiveShadow = true;
+  roomGroup.add(leftSkirt);
+
+  // Vertical warm-wood architectural accent strip near back-left corner
+  const woodAccent = new THREE.Mesh(new THREE.BoxGeometry(0.055, h, 0.28), walnutMat);
+  woodAccent.position.set(-hw + 0.028, h / 2, -hd + 0.34);
+  woodAccent.castShadow = true;
+  woodAccent.receiveShadow = true;
+  roomGroup.add(woodAccent);
+
+  // Dark-framed glass door/partition with cream/white lowered blind on near-left wall
+  const doorGroup = new THREE.Group();
+  doorGroup.position.set(-hw + 0.025, 0, 1.98);
+  roomGroup.add(doorGroup);
+
+  const doorW = 1.48;
+  const doorH = 2.38;
+  const frameT = 0.075;
+
+  // Outer black aluminum frame
+  const topFrame = new THREE.Mesh(new THREE.BoxGeometry(0.06, frameT, doorW), blackMetalMat);
+  topFrame.position.set(0, doorH - frameT / 2, 0);
+  doorGroup.add(topFrame);
+
+  for (const side of [-1, 1]) {
+    const stile = new THREE.Mesh(new THREE.BoxGeometry(0.06, doorH, frameT), blackMetalMat);
+    stile.position.set(0, doorH / 2, side * (doorW / 2 - frameT / 2));
+    doorGroup.add(stile);
+  }
+
+  // Dark glazed sidelights visible around the white blind
+  const darkGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x1a2028,
+    roughness: 0.14,
+    metalness: 0.1,
+    clearcoat: 0.9,
   });
+  const glassBack = new THREE.Mesh(new THREE.BoxGeometry(0.018, doorH - frameT, doorW - frameT * 2), darkGlassMat);
+  glassBack.position.set(-0.01, (doorH - frameT) / 2, 0);
+  doorGroup.add(glassBack);
 
-  const fw = 1.18;
-  const fd = 0.58;
-  const frameT = 0.036;
-  const frameH = 0.024;
-  for (const sz of [-1, 1]) {
-    const bar = new THREE.Mesh(new RoundedBoxGeometry(fw + frameT * 2, frameH, frameT, 2, 0.003), alumMat);
-    bar.position.set(0, -frameH / 2, sz * (fd / 2 + frameT / 2));
-    fixture.add(bar);
+  // White/cream blind panel covering the center of the glass door
+  const blindDoorMat = new THREE.MeshStandardMaterial({ color: 0xe9e4d6, roughness: 0.78 });
+  const doorBlind = new THREE.Mesh(new THREE.BoxGeometry(0.022, doorH - 0.14, doorW - 0.34), blindDoorMat);
+  doorBlind.position.set(0.016, (doorH - 0.12) / 2, 0.03);
+  doorBlind.receiveShadow = true;
+  doorGroup.add(doorBlind);
+
+  // Split AC unit mounted above the glass door
+  const splitAC = buildSplitACUnit();
+  splitAC.position.set(-hw + 0.13, 2.61, 1.98);
+  splitAC.rotation.y = Math.PI / 2;
+  roomGroup.add(splitAC);
+
+  // --- 3. Right Charcoal Accent Wall + Large Abstract White/Grey Textured Artwork ---
+  const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(d, h), charcoalWallMat);
+  rightWall.position.set(hw, h / 2, 0);
+  rightWall.rotation.y = -Math.PI / 2;
+  rightWall.receiveShadow = true;
+  roomGroup.add(rightWall);
+
+  const rightSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.12, d), skirtMat);
+  rightSkirt.position.set(hw - 0.012, 0.06, 0);
+  rightSkirt.receiveShadow = true;
+  roomGroup.add(rightSkirt);
+
+  // Large framed abstract mural/canvas on the right accent wall
+  const artW = 5.35;
+  const artH = 2.48;
+  const artFrame = new THREE.Mesh(new THREE.BoxGeometry(0.032, artH + 0.06, artW + 0.06), blackMetalMat);
+  artFrame.position.set(hw - 0.018, 1.50, -0.05);
+  roomGroup.add(artFrame);
+
+  const artMat = new THREE.MeshStandardMaterial({
+    map: artTex,
+    roughness: 0.72,
+    metalness: 0.04,
+  });
+  const artCanvas = new THREE.Mesh(new THREE.PlaneGeometry(artW, artH), artMat);
+  artCanvas.position.set(hw - 0.036, 1.50, -0.05);
+  artCanvas.rotation.y = -Math.PI / 2;
+  artCanvas.receiveShadow = true;
+  roomGroup.add(artCanvas);
+
+  // --- 4. Front Wall (FrontSide facing -Z so outside cameras look right through it) ---
+  const frontWall = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lightWallMat);
+  frontWall.position.set(0, h / 2, hd);
+  frontWall.rotation.y = Math.PI;
+  frontWall.receiveShadow = true;
+  roomGroup.add(frontWall);
+
+  // --- 5. Back Wall: Solid Left Return + Floor-to-Ceiling Dark-Framed Windows & Grey Roller Blinds ---
+  const winStartX = -2.35;
+  const winEndX = hw;
+  const winW = winEndX - winStartX;
+  const returnW = winStartX - (-hw);
+
+  // Solid left return wall next to windows
+  const backReturn = new THREE.Mesh(new THREE.PlaneGeometry(returnW, h), lightWallMat);
+  backReturn.position.set(-hw + returnW / 2, h / 2, -hd);
+  backReturn.receiveShadow = true;
+  roomGroup.add(backReturn);
+
+  // Window frame mullions
+  const winGroup = new THREE.Group();
+  winGroup.position.set(0, 0, -hd);
+  roomGroup.add(winGroup);
+
+  // Top & bottom perimeter frame rails
+  const winTopRail = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.08, 0.09), blackMetalMat);
+  winTopRail.position.set(winStartX + winW / 2, h - 0.04, 0);
+  winGroup.add(winTopRail);
+
+  const winBotRail = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.07, 0.09), blackMetalMat);
+  winBotRail.position.set(winStartX + winW / 2, 0.035, 0);
+  winGroup.add(winBotRail);
+
+  // Mid horizontal transom bar (matching photo)
+  const midTransom = new THREE.Mesh(new THREE.BoxGeometry(winW, 0.055, 0.075), blackMetalMat);
+  midTransom.position.set(winStartX + winW / 2, 1.18, 0);
+  winGroup.add(midTransom);
+
+  // 5 vertical mullions dividing into 4 wide bays
+  const bayCount = 4;
+  for (let i = 0; i <= bayCount; i++) {
+    const mx = winStartX + (i / bayCount) * winW;
+    const mW = i === 0 || i === bayCount || i === 2 ? 0.085 : 0.062;
+    const mullion = new THREE.Mesh(new THREE.BoxGeometry(mW, h, 0.09), blackMetalMat);
+    mullion.position.set(mx, h / 2, 0);
+    mullion.castShadow = true;
+    winGroup.add(mullion);
   }
-  for (const sx of [-1, 1]) {
-    const bar = new THREE.Mesh(new RoundedBoxGeometry(frameT, frameH, fd, 2, 0.003), alumMat);
-    bar.position.set(sx * (fw / 2 + frameT / 2), -frameH / 2, 0);
-    fixture.add(bar);
-  }
-  const innerRecess = new THREE.Mesh(new THREE.BoxGeometry(fw, 0.012, fd), recessHousingMat);
-  innerRecess.position.y = -0.008;
-  fixture.add(innerRecess);
 
-  const diffuser = new THREE.Mesh(new THREE.PlaneGeometry(fw - 0.016, fd - 0.016), diffuserMat);
-  diffuser.rotation.x = Math.PI / 2;
-  diffuser.position.y = -0.0145;
-  fixture.add(diffuser);
-
-  // Soft warm ceiling light halo wash around the LED fixture
-  const glowCanvas = document.createElement('canvas');
-  glowCanvas.width = glowCanvas.height = 256;
-  const gctx = glowCanvas.getContext('2d');
-  const gGrad = gctx.createRadialGradient(128, 128, 20, 128, 128, 128);
-  gGrad.addColorStop(0, 'rgba(255,244,220,0.42)');
-  gGrad.addColorStop(0.5, 'rgba(255,240,210,0.14)');
-  gGrad.addColorStop(1, 'rgba(255,240,210,0)');
-  gctx.fillStyle = gGrad;
-  gctx.fillRect(0, 0, 256, 256);
-  const ceilingGlowMat = new THREE.MeshBasicMaterial({
-    map: new THREE.CanvasTexture(glowCanvas),
+  // Subtle reflective glass pane across the window opening
+  const winGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0x9ab4cc,
+    roughness: 0.08,
+    metalness: 0.05,
     transparent: true,
+    opacity: 0.18,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.06,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
   });
-  const ceilingGlow = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.9), ceilingGlowMat);
-  ceilingGlow.rotation.x = Math.PI / 2;
-  ceilingGlow.position.set(0.02, roomH - 0.003, 0.08);
-  ceilingGroup.add(ceilingGlow);
+  const winGlass = new THREE.Mesh(new THREE.PlaneGeometry(winW - 0.06, h - 0.08), winGlassMat);
+  winGlass.position.set(winStartX + winW / 2, h / 2, -0.02);
+  winGroup.add(winGlass);
 
-  // Secondary Recessed Downlight Canister near doorway
-  const downlight = new THREE.Group();
-  downlight.position.set(-1.35, roomH, 0.95);
-  const dlRim = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.012, 10, 24), alumMat);
-  dlRim.rotation.x = Math.PI / 2;
-  dlRim.position.y = -0.005;
-  downlight.add(dlRim);
-  const dlLens = new THREE.Mesh(new THREE.CircleGeometry(0.064, 20), diffuserMat);
-  dlLens.rotation.x = Math.PI / 2;
-  dlLens.position.y = -0.011;
-  downlight.add(dlLens);
-  ceilingGroup.add(downlight);
-
-  // --- Office Door on Left Wall ---
-  const door = buildOfficeDoor(doorWoodMaps);
-  door.position.set(-roomW / 2, 0, 0.85);
-  roomGroup.add(door);
-
-  // --- Light Switch beside Door ---
-  const lightSwitch = buildLightSwitch();
-  lightSwitch.position.set(-roomW / 2, 1.18, 0.22);
-  lightSwitch.rotation.y = Math.PI / 2;
-  roomGroup.add(lightSwitch);
-
-  // --- Wall Power Sockets (Back Wall with inserted cable plug + Right Wall) ---
-  const backSocket = buildWallSocket(true);
-  backSocket.position.set(1.48, 0.34, -roomD / 2);
-  roomGroup.add(backSocket);
-
-  const rightSocket = buildWallSocket(false);
-  rightSocket.position.set(roomW / 2, 0.34, -0.25);
-  rightSocket.rotation.y = -Math.PI / 2;
-  roomGroup.add(rightSocket);
-
-  // --- Framed Office Art Print on Left Wall (away from Photo Angle crop) ---
-  const frameGroup = new THREE.Group();
-  frameGroup.position.set(-roomW / 2 + 0.016, 1.56, -0.92);
-  frameGroup.rotation.y = Math.PI / 2;
-  const frameMat = new THREE.MeshStandardMaterial({ color: 0x262422, roughness: 0.42, metalness: 0.15 });
-  const frameOuter = new THREE.Mesh(new RoundedBoxGeometry(0.54, 0.68, 0.024, 2, 0.003), frameMat);
-  frameOuter.castShadow = true;
-  frameGroup.add(frameOuter);
-  const artMat = new THREE.MeshPhysicalMaterial({
-    map: makeFramedArtTexture(),
-    roughness: 0.18,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.1,
+  // Grey roller blinds partly lowered on top half (left bay slightly higher, right bays lower like photo)
+  const blindMat = new THREE.MeshStandardMaterial({
+    color: 0x9c9fa4,
+    roughness: 0.86,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
   });
-  const artPlane = new THREE.Mesh(new THREE.PlaneGeometry(0.49, 0.63), artMat);
-  artPlane.position.z = 0.013;
-  frameGroup.add(artPlane);
-  roomGroup.add(frameGroup);
+  const blindBarMat = new THREE.MeshStandardMaterial({ color: 0xbec1c6, roughness: 0.4, metalness: 0.5 });
 
-  // --- Hanging white beaded pull-cord loop near upper right wall (visible in reference photo) ---
-  const beadCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(1.12, 1.38, -0.78),
-    new THREE.Vector3(1.10, 1.15, -0.77),
-    new THREE.Vector3(1.125, 0.99, -0.77),
-    new THREE.Vector3(1.155, 1.14, -0.78),
-    new THREE.Vector3(1.14, 1.38, -0.78),
-  ]);
-  const beadMat = new THREE.MeshStandardMaterial({ color: 0xf0ece4, roughness: 0.36 });
-  const beadCord = new THREE.Mesh(new THREE.TubeGeometry(beadCurve, 32, 0.0022, 6, false), beadMat);
-  roomGroup.add(beadCord);
+  const blindConfigs = [
+    { x0: winStartX + 0.05, x1: winStartX + winW * 0.34, drop: 0.78 },
+    { x0: winStartX + winW * 0.355, x1: winStartX + winW * 0.68, drop: 1.16 },
+    { x0: winStartX + winW * 0.695, x1: winEndX - 0.05, drop: 1.16 },
+  ];
+  for (const b of blindConfigs) {
+    const bw = b.x1 - b.x0;
+    const bx = (b.x0 + b.x1) / 2;
+
+    // Top roller cassette cylinder
+    const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, bw, 14), blindBarMat);
+    roller.rotation.z = Math.PI / 2;
+    roller.position.set(bx, h - 0.09, 0.06);
+    winGroup.add(roller);
+
+    // Blind fabric sheet
+    const sheet = new THREE.Mesh(new THREE.BoxGeometry(bw, b.drop, 0.008), blindMat);
+    sheet.position.set(bx, h - 0.09 - b.drop / 2, 0.062);
+    sheet.castShadow = true;
+    sheet.receiveShadow = true;
+    winGroup.add(sheet);
+
+    // Bottom weight hem bar
+    const hem = new THREE.Mesh(new THREE.BoxGeometry(bw, 0.024, 0.018), blindBarMat);
+    hem.position.set(bx, h - 0.09 - b.drop, 0.062);
+    winGroup.add(hem);
+  }
+
+  // --- 6. Dusk Exterior Terrace & Trees Diorama Behind the Back Windows ---
+  const exteriorGroup = new THREE.Group();
+  exteriorGroup.name = 'duskExterior';
+  roomGroup.add(exteriorGroup);
+
+  // Dusk sky & distant foliage backdrop
+  const backdropMat = new THREE.MeshBasicMaterial({ map: duskTex });
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 6.2), backdropMat);
+  backdrop.position.set(0.6, 2.35, -hd - 4.6);
+  exteriorGroup.add(backdrop);
+
+  // Outdoor stone terrace slab
+  const terraceMat = new THREE.MeshStandardMaterial({ color: 0x4b5560, roughness: 0.88 });
+  const terrace = new THREE.Mesh(new THREE.PlaneGeometry(12.0, 4.8), terraceMat);
+  terrace.rotation.x = -Math.PI / 2;
+  terrace.position.set(0.6, -0.02, -hd - 2.3);
+  exteriorGroup.add(terrace);
+
+  // Outdoor patio tables visible through the dusk windows (like in the photo!)
+  const patioWoodMat = new THREE.MeshStandardMaterial({ color: 0x7b634b, roughness: 0.72 });
+  const patioFrameMat = new THREE.MeshStandardMaterial({ color: 0x222830, roughness: 0.6 });
+  for (const [tx, tz] of [[-0.85, -hd - 1.65], [2.15, -hd - 1.95]]) {
+    const pTop = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.04, 20), patioWoodMat);
+    pTop.position.set(tx, 0.74, tz);
+    exteriorGroup.add(pTop);
+    const pLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.74, 10), patioFrameMat);
+    pLeg.position.set(tx, 0.37, tz);
+    exteriorGroup.add(pLeg);
+    // Two simple outdoor chairs around each patio table
+    for (const ang of [0.4, 2.5]) {
+      const ch = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.42), patioFrameMat);
+      ch.position.set(tx + Math.cos(ang) * 0.76, 0.24, tz + Math.sin(ang) * 0.76);
+      exteriorGroup.add(ch);
+    }
+  }
+
+  // 3D lush dusk-lit trees/shrubs outside the glass
+  exteriorGroup.add(buildOutdoorTree(-2.1, -hd - 1.3, 1.05));
+  exteriorGroup.add(buildOutdoorTree(-0.25, -hd - 2.6, 1.15));
+  exteriorGroup.add(buildOutdoorTree(1.2, -hd - 2.9, 1.25));
+  exteriorGroup.add(buildOutdoorTree(3.2, -hd - 1.5, 1.0));
+
+  // --- 7. Suspended Black-Grid Acoustic Ceiling, Downlights, AC Vents, Pendants & Track Rail ---
+  const ceilingGroup = new THREE.Group();
+  ceilingGroup.name = 'ceilingGroup';
+  scene.add(ceilingGroup);
+
+  const ceilingMat = new THREE.MeshStandardMaterial({
+    map: ceilingMaps.map,
+    bumpMap: ceilingMaps.bumpMap,
+    bumpScale: 0.008,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const ceilingPlane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), ceilingMat);
+  ceilingPlane.position.set(0, h, 0);
+  ceilingPlane.rotation.x = Math.PI / 2;
+  ceilingPlane.receiveShadow = true;
+  ceilingGroup.add(ceilingPlane);
+
+  // Recessed LED downlights (warm glowing discs in dark bezels)
+  const diffuserMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8eb,
+    emissive: 0xfff1d6,
+    emissiveIntensity: 1.75,
+    roughness: 0.25,
+  });
+
+  const downlightCoords = [
+    [-2.55, 1.65], [-2.55, -0.35], [-2.55, -2.15],
+    [-0.45, 1.65], [-0.45, -0.35], [-0.45, -2.15],
+    [1.65, 1.65], [1.65, -0.35], [1.65, -2.15],
+    [2.95, 0.95], [2.95, -1.25],
+  ];
+  const bezelGeo = new THREE.RingGeometry(0.068, 0.095, 24);
+  const discGeo = new THREE.CircleGeometry(0.068, 24);
+  for (const [lx, lz] of downlightCoords) {
+    const bezel = new THREE.Mesh(bezelGeo, blackMetalMat);
+    bezel.rotation.x = Math.PI / 2;
+    bezel.position.set(lx, h - 0.004, lz);
+    ceilingGroup.add(bezel);
+
+    const disc = new THREE.Mesh(discGeo, diffuserMat);
+    disc.rotation.x = Math.PI / 2;
+    disc.position.set(lx, h - 0.006, lz);
+    ceilingGroup.add(disc);
+  }
+
+  // Square white louvered ceiling AC vent cassettes
+  const acVentPositions = [
+    [-2.15, 1.85],
+    [0.55, 0.55],
+    [-0.55, -1.55],
+  ];
+  for (const [vx, vz] of acVentPositions) {
+    const vent = buildCeilingACVent();
+    vent.position.set(vx, h - 0.01, vz);
+    ceilingGroup.add(vent);
+  }
+
+  // Round dark ceiling speakers / air diffusers
+  for (const [sx, sz] of [[-1.35, 2.35], [1.95, 2.05], [2.45, 0.45]]) {
+    const spk = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.016, 22), blackMetalMat);
+    spk.position.set(sx, h - 0.008, sz);
+    ceilingGroup.add(spk);
+  }
+
+  // Three glass cylinder pendant lamps hanging over the long table (x = -1.55)
+  const ceilingGlowMat = new THREE.MeshStandardMaterial({
+    color: 0xfffaf0,
+    emissive: 0xffe9c2,
+    emissiveIntensity: 2.1,
+    roughness: 0.3,
+  });
+  for (const pz of [0.65, -0.65, -1.95]) {
+    const pendant = buildPendantLamp(0.56, ceilingGlowMat, blackMetalMat);
+    pendant.position.set(-1.55, h, pz);
+    ceilingGroup.add(pendant);
+  }
+
+  // Black track-light rail with spotlights along the window side
+  const trackGroup = new THREE.Group();
+  trackGroup.position.set(1.15, h - 0.05, -2.35);
+  ceilingGroup.add(trackGroup);
+
+  const trackBar = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.032, 0.038), blackMetalMat);
+  trackGroup.add(trackBar);
+
+  for (const [sx, aimX, aimZ] of [
+    [-0.78, -0.2, 0.4],
+    [-0.22, 0.0, 0.45],
+    [0.34, 0.15, 0.35],
+    [0.78, 0.35, 0.25],
+  ]) {
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.06, 8), blackMetalMat);
+    stem.position.set(sx, -0.04, 0);
+    trackGroup.add(stem);
+
+    const spot = new THREE.Group();
+    spot.position.set(sx, -0.08, 0);
+    spot.rotation.set(aimZ, aimX, 0);
+    const housing = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.11, 16), blackMetalMat);
+    housing.rotation.x = Math.PI / 2;
+    spot.add(housing);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.03, 14), diffuserMat);
+    lens.position.z = 0.056;
+    spot.add(lens);
+    trackGroup.add(spot);
+  }
 
   return {
-    roomGroup,
     ceilingGroup,
     diffuserMat,
     ceilingGlowMat,

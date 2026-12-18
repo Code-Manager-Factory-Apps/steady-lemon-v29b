@@ -706,10 +706,10 @@ export function createSkinMaps(aniso = 8) {
       const warmVar = fbmTileable(u, v, 8, 3, 1607);
       const pore = hash2(x, y, 1609);
 
-      // Warm light-olive fair skin matching the portrait (calibrated for PBR room lighting)
-      const r = 196 + (blotch - 0.5) * 11 + (warmVar - 0.5) * 6 + (pore - 0.5) * 3.5;
-      const g = 160 + (blotch - 0.5) * 9 + (warmVar - 0.5) * 5 + (pore - 0.5) * 3;
-      const b = 130 + (blotch - 0.5) * 8 + (warmVar - 0.5) * 4 + (pore - 0.5) * 2.5;
+      // Fair warm peach-beige skin matching the attached portrait (~#d6b29f)
+      const r = 214 + (blotch - 0.5) * 12 + (warmVar - 0.5) * 7 + (pore - 0.5) * 3.5;
+      const g = 178 + (blotch - 0.5) * 10 + (warmVar - 0.5) * 5 + (pore - 0.5) * 3;
+      const b = 160 + (blotch - 0.5) * 9 + (warmVar - 0.5) * 4 + (pore - 0.5) * 2.5;
 
       const idx = (y * size + x) * 4;
       colImg.data[idx] = Math.min(255, Math.max(0, r));
@@ -722,8 +722,8 @@ export function createSkinMaps(aniso = 8) {
       bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bVal));
       bmpImg.data[idx + 3] = 255;
 
-      // Natural skin roughness (0.56 - 0.68) so bright overhead lights don't wash skin out
-      const rVal = 156 + (blotch - 0.5) * 22 + (pore - 0.5) * 10;
+      // Natural skin roughness (0.48 - 0.60)
+      const rVal = 136 + (blotch - 0.5) * 24 + (pore - 0.5) * 12;
       rghImg.data[idx] = rghImg.data[idx + 1] = rghImg.data[idx + 2] = Math.min(255, Math.max(96, rVal));
       rghImg.data[idx + 3] = 255;
     }
@@ -767,18 +767,18 @@ export function createHairMaps(aniso = 8) {
       const sheenBand = 0.5 + 0.5 * Math.sin(v * Math.PI * 2 + clump * 1.4);
       const fine = hash2(x, y, 1733);
 
-      // Rich dark-brown matching portrait (#221913 to #4d3a2c — natural dark brown, not reddish, not black)
-      const t = strand * 0.54 + fineStrand * 0.28 + clump * 0.10 + sheenBand * 0.08;
-      const r = 30 + t * 48 + (fine - 0.5) * 6;
-      const g = 22 + t * 35 + (fine - 0.5) * 5;
-      const b = 17 + t * 26 + (fine - 0.5) * 4;
+      // Rich warm dark-brown matching portrait (#3a261a to #6e4c34 — unmistakably dark brown, not black)
+      const t = strand * 0.56 + fineStrand * 0.24 + clump * 0.12 + sheenBand * 0.08;
+      const r = 42 + t * 68 + (fine - 0.5) * 7;
+      const g = 29 + t * 47 + (fine - 0.5) * 5;
+      const b = 22 + t * 35 + (fine - 0.5) * 4;
       const idx = (y * size + x) * 4;
-      colImg.data[idx] = Math.min(255, Math.max(14, r));
-      colImg.data[idx + 1] = Math.min(255, Math.max(10, g));
-      colImg.data[idx + 2] = Math.min(255, Math.max(8, b));
+      colImg.data[idx] = Math.min(255, Math.max(20, r));
+      colImg.data[idx + 1] = Math.min(255, Math.max(14, g));
+      colImg.data[idx + 2] = Math.min(255, Math.max(11, b));
       colImg.data[idx + 3] = 255;
 
-      const bVal = 36 + strand * 140 + fineStrand * 58 + (clump - 0.5) * 22;
+      const bVal = 20 + strand * 168 + fineStrand * 52 + (clump - 0.5) * 32;
       bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bVal));
       bmpImg.data[idx + 3] = 255;
     }
@@ -788,163 +788,8 @@ export function createHairMaps(aniso = 8) {
   bmpCtx.putImageData(bmpImg, 0, 0);
 
   return {
-    map: finalizeTex(colC, { repeat: [3.2, 2.4], srgb: true, maxAnisotropy: aniso }),
-    bumpMap: finalizeTex(bmpC, { repeat: [3.2, 2.4], srgb: false, maxAnisotropy: aniso }),
-  };
-}
-
-/**
- * Calibrates the real portrait photo (`assets/portrait.jpg`) for PBR lighting on `portrait-face.glb`
- * so the face preserves the man's exact likeness (eyes, brows, nose, mouth, moustache, dark beard)
- * with warm light-olive fair skin tone and natural shading rather than washing out to white/pink.
- */
-export function createPortraitFaceMaps(portraitImg, aniso = 8) {
-  const S = 1024;
-  const colC = document.createElement('canvas');
-  const rghC = document.createElement('canvas');
-  colC.width = rghC.width = S;
-  colC.height = rghC.height = S;
-
-  const ctx = colC.getContext('2d');
-  const rCtx = rghC.getContext('2d');
-
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(portraitImg, 0, 0, S, S);
-
-  const imgData = ctx.getImageData(0, 0, S, S);
-  const d = imgData.data;
-  const rImg = rCtx.createImageData(S, S);
-  const rd = rImg.data;
-
-  for (let i = 0; i < d.length; i += 4) {
-    let r = d[i] / 255;
-    let g = d[i + 1] / 255;
-    let b = d[i + 2] / 255;
-
-    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
-    // Detect skin-tone pixels (brighter warm regions) vs dark beard/hair/eyes
-    const skinWeight = Math.max(0, Math.min(1, (luma - 0.32) / 0.42));
-
-    // Gently calibrate skin highlights from over-lit pale pink toward warm light-olive fair
-    // while keeping dark eyes, eyebrows, moustache, and beard crisp and rich
-    const toneScale = 1.0 - 0.16 * skinWeight;
-    r = Math.pow(r, 1.0 + 0.16 * skinWeight) * (toneScale * 1.01);
-    g = Math.pow(g, 1.0 + 0.15 * skinWeight) * (toneScale * 0.99);
-    b = Math.pow(b, 1.0 + 0.24 * skinWeight) * (toneScale * 0.89);
-
-    // Preserve natural contrast & dark-brown richness in eyes/brows/beard
-    if (luma < 0.36) {
-      const darkBoost = 0.92;
-      r *= darkBoost;
-      g *= darkBoost;
-      b *= darkBoost;
-    }
-
-    d[i] = Math.min(255, Math.max(0, Math.round(r * 255)));
-    d[i + 1] = Math.min(255, Math.max(0, Math.round(g * 255)));
-    d[i + 2] = Math.min(255, Math.max(0, Math.round(b * 255)));
-
-    // Higher roughness on beard/hair, softer satin on skin, lower roughness on dark eye pupils
-    const rough = luma < 0.22 ? 115 : luma < 0.45 ? 215 : 178;
-    rd[i] = rd[i + 1] = rd[i + 2] = rough;
-    rd[i + 3] = 255;
-  }
-
-  ctx.putImageData(imgData, 0, 0);
-  rCtx.putImageData(rImg, 0, 0);
-
-  const map = new THREE.CanvasTexture(colC);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.flipY = false; // glTF UV convention matches portrait-face.glb
-  map.anisotropy = aniso;
-  map.needsUpdate = true;
-
-  const roughnessMap = new THREE.CanvasTexture(rghC);
-  roughnessMap.colorSpace = THREE.NoColorSpace;
-  roughnessMap.flipY = false;
-  roughnessMap.anisotropy = aniso;
-  roughnessMap.needsUpdate = true;
-
-  return { map, roughnessMap };
-}
-
-/**
- * Seamless cranium & jaw-underside texture backing the 3D face mesh:
- * warm light-olive skin on temples/neck, short dark beard wrapping under the jaw/chin,
- * and dark-brown scalp base on the upper/rear skull.
- */
-export function createCraniumMaps(aniso = 8) {
-  const S = 512;
-  const colC = document.createElement('canvas');
-  const bmpC = document.createElement('canvas');
-  colC.width = bmpC.width = S;
-  colC.height = bmpC.height = S;
-
-  const ctx = colC.getContext('2d');
-  const bCtx = bmpC.getContext('2d');
-  const colImg = ctx.createImageData(S, S);
-  const bmpImg = bCtx.createImageData(S, S);
-
-  for (let y = 0; y < S; y++) {
-    const v = y / S; // 0 = top of skull, 1 = bottom of chin/neck
-    for (let x = 0; x < S; x++) {
-      const u = x / S; // 0.5 = front center (+Z), 0/1 = back (-Z)
-      const frontDist = Math.abs(u - 0.5) * 2; // 0 = front, 1 = back
-
-      const blotch = fbmTileable(u, v, 5, 3, 1901);
-      const pore = hash2(x, y, 1907);
-      const stubble = hash2(x * 2, y * 2, 1913);
-
-      // Base warm light-olive fair skin matching createSkinMaps
-      let r = 192 + (blotch - 0.5) * 10 + (pore - 0.5) * 4;
-      let g = 156 + (blotch - 0.5) * 8 + (pore - 0.5) * 3;
-      let b = 127 + (blotch - 0.5) * 7 + (pore - 0.5) * 3;
-      let bump = 128 + (pore - 0.5) * 28;
-
-      // Short dark beard wrapping cleanly along lower jawline, under-chin & sideburn transition
-      const jawY = Math.max(0, Math.min(1, (v - 0.54) / 0.14)) * (1 - Math.max(0, Math.min(1, (v - 0.86) / 0.12)));
-      const jawFront = 1 - Math.max(0, Math.min(1, (frontDist - 0.52) / 0.22));
-      const beardMask = jawY * jawFront;
-      if (beardMask > 0.01) {
-        const density = beardMask * (0.68 + 0.32 * stubble);
-        r = r * (1 - density) + 38 * density;
-        g = g * (1 - density) + 31 * density;
-        b = b * (1 - density) + 27 * density;
-        bump = bump * (1 - density) + (70 + stubble * 140) * density;
-      }
-
-      // Dark-brown hair base on upper & rear cranium so no pale scalp ever peeks through
-      const scalpCutoff = 0.34 + 0.34 * Math.pow(frontDist, 1.35);
-      const scalpMask = 1 - Math.max(0, Math.min(1, (v - scalpCutoff) / 0.09));
-      if (scalpMask > 0.01) {
-        const hairT = 0.5 + 0.5 * fbmTileable(u, v * 0.25, 36, 2, 1931);
-        const hr = 32 + hairT * 36;
-        const hg = 23 + hairT * 26;
-        const hb = 18 + hairT * 19;
-        r = r * (1 - scalpMask) + hr * scalpMask;
-        g = g * (1 - scalpMask) + hg * scalpMask;
-        b = b * (1 - scalpMask) + hb * scalpMask;
-        bump = bump * (1 - scalpMask) + (90 + hairT * 90) * scalpMask;
-      }
-
-      const idx = (y * S + x) * 4;
-      colImg.data[idx] = Math.min(255, Math.max(0, r));
-      colImg.data[idx + 1] = Math.min(255, Math.max(0, g));
-      colImg.data[idx + 2] = Math.min(255, Math.max(0, b));
-      colImg.data[idx + 3] = 255;
-
-      bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bump));
-      bmpImg.data[idx + 3] = 255;
-    }
-  }
-
-  ctx.putImageData(colImg, 0, 0);
-  bCtx.putImageData(bmpImg, 0, 0);
-
-  return {
-    map: finalizeTex(colC, { repeat: [1, 1], srgb: true, maxAnisotropy: aniso }),
-    bumpMap: finalizeTex(bmpC, { repeat: [1, 1], srgb: false, maxAnisotropy: aniso }),
+    map: finalizeTex(colC, { repeat: [3.0, 2.5], srgb: true, maxAnisotropy: aniso }),
+    bumpMap: finalizeTex(bmpC, { repeat: [3.0, 2.5], srgb: false, maxAnisotropy: aniso }),
   };
 }
 
@@ -1480,6 +1325,447 @@ export function createLinearAOTexture(strength = 0.26) {
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 16, 128);
   const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Large glossy cream/beige porcelain floor tiles with visible grout lines for the meeting room.
+ */
+export function createMeetingFloorTileMaps(aniso = 8) {
+  const size = 1024;
+  const colC = document.createElement('canvas');
+  const bmpC = document.createElement('canvas');
+  const rghC = document.createElement('canvas');
+  colC.width = bmpC.width = rghC.width = size;
+  colC.height = bmpC.height = rghC.height = size;
+
+  const colCtx = colC.getContext('2d');
+  const bmpCtx = bmpC.getContext('2d');
+  const rghCtx = rghC.getContext('2d');
+
+  const colImg = colCtx.createImageData(size, size);
+  const bmpImg = bmpCtx.createImageData(size, size);
+  const rghImg = rghCtx.createImageData(size, size);
+
+  const tileSize = size / 2;
+  const groutHalf = 4.0;
+  const bevelWidth = 7;
+  const tileSeeds = [
+    { dr: 3, dg: 2, db: 0, sx: 0.12, sy: 0.25, seed: 211 },
+    { dr: -2, dg: -2, db: -1, sx: 0.44, sy: 0.61, seed: 317 },
+    { dr: -1, dg: -1, db: -2, sx: 0.73, sy: 0.18, seed: 419 },
+    { dr: 2, dg: 1, db: 1, sx: 0.56, sy: 0.81, seed: 523 },
+  ];
+
+  for (let y = 0; y < size; y++) {
+    const ty = y < tileSize ? 0 : 1;
+    const ly = y % tileSize;
+    const dyEdge = Math.min(ly, tileSize - 1 - ly);
+
+    for (let x = 0; x < size; x++) {
+      const tx = x < tileSize ? 0 : 1;
+      const lx = x % tileSize;
+      const dxEdge = Math.min(lx, tileSize - 1 - lx);
+      const dEdge = Math.min(dxEdge, dyEdge);
+
+      const tInfo = tileSeeds[ty * 2 + tx];
+      const u = (lx / tileSize + tInfo.sx) % 1;
+      const v = (ly / tileSize + tInfo.sy) % 1;
+      const idx = (y * size + x) * 4;
+
+      if (dEdge < groutHalf) {
+        const gNoise = (hash2(x, y, 777) - 0.5) * 14;
+        colImg.data[idx] = Math.min(255, Math.max(0, 146 + gNoise));
+        colImg.data[idx + 1] = Math.min(255, Math.max(0, 138 + gNoise));
+        colImg.data[idx + 2] = Math.min(255, Math.max(0, 126 + gNoise));
+        colImg.data[idx + 3] = 255;
+
+        bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = 28;
+        bmpImg.data[idx + 3] = 255;
+
+        rghImg.data[idx] = rghImg.data[idx + 1] = rghImg.data[idx + 2] = 232;
+        rghImg.data[idx + 3] = 255;
+      } else {
+        const cloud = fbmTileable(u, v, 3, 4, tInfo.seed);
+        const veinRaw = fbmTileable(u + cloud * 0.22, v - cloud * 0.16, 4, 3, tInfo.seed + 31);
+        const vein = Math.pow(Math.max(0, 1 - Math.abs(veinRaw - 0.5) * 8.5), 2);
+        const micro = hash2(x, y, 912);
+
+        const bevelT = Math.min(1, (dEdge - groutHalf) / bevelWidth);
+        const bevelSmooth = bevelT * bevelT * (3 - 2 * bevelT);
+        const edgeAO = 0.94 + 0.06 * bevelSmooth;
+
+        // Warm glossy cream/beige tile matching photo
+        const r = (232 + tInfo.dr + (cloud - 0.5) * 12 - vein * 10 + (micro - 0.5) * 2) * edgeAO;
+        const g = (224 + tInfo.dg + (cloud - 0.5) * 11 - vein * 9 + (micro - 0.5) * 2) * edgeAO;
+        const b = (209 + tInfo.db + (cloud - 0.5) * 10 - vein * 8 + (micro - 0.5) * 2) * edgeAO;
+
+        colImg.data[idx] = Math.min(255, Math.max(0, r));
+        colImg.data[idx + 1] = Math.min(255, Math.max(0, g));
+        colImg.data[idx + 2] = Math.min(255, Math.max(0, b));
+        colImg.data[idx + 3] = 255;
+
+        const bTile = 132 + bevelSmooth * 106 + (cloud - 0.5) * 10;
+        bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bTile));
+        bmpImg.data[idx + 3] = 255;
+
+        // High-gloss porcelain (~0.10 - 0.18 roughness)
+        const rTile = 26 + (1 - bevelSmooth) * 38 + (cloud - 0.5) * 14 + vein * 10;
+        rghImg.data[idx] = rghImg.data[idx + 1] = rghImg.data[idx + 2] = Math.min(255, Math.max(18, rTile));
+        rghImg.data[idx + 3] = 255;
+      }
+    }
+  }
+
+  colCtx.putImageData(colImg, 0, 0);
+  bmpCtx.putImageData(bmpImg, 0, 0);
+  rghCtx.putImageData(rghImg, 0, 0);
+
+  return {
+    map: finalizeTex(colC, { repeat: [4.6, 4.25], srgb: true, maxAnisotropy: aniso }),
+    bumpMap: finalizeTex(bmpC, { repeat: [4.6, 4.25], srgb: false, maxAnisotropy: aniso }),
+    roughnessMap: finalizeTex(rghC, { repeat: [4.6, 4.25], srgb: false, maxAnisotropy: aniso }),
+  };
+}
+
+/**
+ * White speckled acoustic ceiling tile texture with crisp black suspended T-bar grid.
+ */
+export function createCeilingTileMaps(aniso = 8) {
+  const size = 512;
+  const colC = document.createElement('canvas');
+  const bmpC = document.createElement('canvas');
+  colC.width = bmpC.width = size;
+  colC.height = bmpC.height = size;
+
+  const colCtx = colC.getContext('2d');
+  const bmpCtx = bmpC.getContext('2d');
+
+  // Warm off-white mineral fiber ceiling tile base
+  colCtx.fillStyle = '#ebe6dc';
+  colCtx.fillRect(0, 0, size, size);
+  bmpCtx.fillStyle = '#c8c8c8';
+  bmpCtx.fillRect(0, 0, size, size);
+
+  // Mineral fiber speckles & acoustic fissures (characteristic of office suspended tiles)
+  for (let i = 0; i < 4200; i++) {
+    const x = hash2(i, 11, 301) * size;
+    const y = hash2(i, 23, 302) * size;
+    const r = 0.7 + hash2(i, 37, 303) * 1.9;
+    const dark = hash2(i, 41, 304);
+    if (dark > 0.65) {
+      colCtx.fillStyle = `rgba(68,62,56,${(0.18 + (dark - 0.65) * 0.95).toFixed(2)})`;
+      bmpCtx.fillStyle = '#484848';
+    } else {
+      colCtx.fillStyle = `rgba(148,140,128,${(0.12 + dark * 0.2).toFixed(2)})`;
+      bmpCtx.fillStyle = '#929292';
+    }
+    colCtx.beginPath();
+    colCtx.ellipse(x, y, r * (1 + hash2(i, 53, 305) * 1.4), r * 0.7, hash2(i, 61, 306) * Math.PI, 0, Math.PI * 2);
+    colCtx.fill();
+    bmpCtx.fillRect(x, y, r * 1.2, r * 1.2);
+  }
+
+  // Subtle recessed edge bevel inside black T-bar frame
+  colCtx.strokeStyle = 'rgba(40,38,36,0.28)';
+  colCtx.lineWidth = 10;
+  colCtx.strokeRect(10, 10, size - 20, size - 20);
+
+  // Crisp black suspended ceiling T-bar grid around tile perimeter
+  colCtx.fillStyle = '#181a1d';
+  const bar = 10;
+  colCtx.fillRect(0, 0, size, bar);
+  colCtx.fillRect(0, size - bar, size, bar);
+  colCtx.fillRect(0, 0, bar, size);
+  colCtx.fillRect(size - bar, 0, bar, size);
+
+  bmpCtx.fillStyle = '#202020';
+  bmpCtx.fillRect(0, 0, size, bar);
+  bmpCtx.fillRect(0, size - bar, size, bar);
+  bmpCtx.fillRect(0, 0, bar, size);
+  bmpCtx.fillRect(size - bar, 0, bar, size);
+
+  return {
+    map: finalizeTex(colC, { repeat: [12, 11], srgb: true, maxAnisotropy: aniso }),
+    bumpMap: finalizeTex(bmpC, { repeat: [12, 11], srgb: false, maxAnisotropy: aniso }),
+  };
+}
+
+/**
+ * Light warm oak/ash wood-grain laminate maps for the long meeting table & round table.
+ */
+export function createLightOakMaps(aniso = 8) {
+  const size = 512;
+  const colC = document.createElement('canvas');
+  const bmpC = document.createElement('canvas');
+  const rghC = document.createElement('canvas');
+  colC.width = bmpC.width = rghC.width = size;
+  colC.height = bmpC.height = rghC.height = size;
+
+  const colCtx = colC.getContext('2d');
+  const bmpCtx = bmpC.getContext('2d');
+  const rghCtx = rghC.getContext('2d');
+
+  const colImg = colCtx.createImageData(size, size);
+  const bmpImg = bmpCtx.createImageData(size, size);
+  const rghImg = rghCtx.createImageData(size, size);
+
+  const base = [212, 174, 130];
+  const dark = [174, 132, 88];
+  const light = [232, 200, 158];
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const idx = (y * size + x) * 4;
+
+      const warp = fbmTileable(u, v, 3, 4, 901) * 0.16;
+      const rings = Math.sin((u * 16 + warp * 9.5) * Math.PI * 2) * 0.5 + 0.5;
+      const fine = fbmTileable(u * 6, v * 1.5, 4, 3, 919);
+      const streak = Math.sin((u * 64 + fine * 3.2) * Math.PI * 2) * 0.5 + 0.5;
+      const pore = hash2(x, Math.floor(y / 3), 937) > 0.93 ? 1 : 0;
+
+      const t = rings * 0.62 + streak * 0.24 + fine * 0.14;
+      let r, g, b;
+      if (t < 0.5) {
+        const k = t * 2;
+        r = dark[0] + (base[0] - dark[0]) * k;
+        g = dark[1] + (base[1] - dark[1]) * k;
+        b = dark[2] + (base[2] - dark[2]) * k;
+      } else {
+        const k = (t - 0.5) * 2;
+        r = base[0] + (light[0] - base[0]) * k;
+        g = base[1] + (light[1] - base[1]) * k;
+        b = base[2] + (light[2] - base[2]) * k;
+      }
+      if (pore) {
+        r -= 16;
+        g -= 14;
+        b -= 10;
+      }
+
+      colImg.data[idx] = Math.min(255, Math.max(0, r));
+      colImg.data[idx + 1] = Math.min(255, Math.max(0, g));
+      colImg.data[idx + 2] = Math.min(255, Math.max(0, b));
+      colImg.data[idx + 3] = 255;
+
+      const bv = 128 + (t - 0.5) * 58 - pore * 32;
+      bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bv));
+      bmpImg.data[idx + 3] = 255;
+
+      const rv = 94 + (1 - t) * 32 + pore * 24;
+      rghImg.data[idx] = rghImg.data[idx + 1] = rghImg.data[idx + 2] = Math.min(255, Math.max(55, rv));
+      rghImg.data[idx + 3] = 255;
+    }
+  }
+
+  colCtx.putImageData(colImg, 0, 0);
+  bmpCtx.putImageData(bmpImg, 0, 0);
+  rghCtx.putImageData(rghImg, 0, 0);
+
+  return {
+    map: finalizeTex(colC, { repeat: [1.5, 2.5], srgb: true, maxAnisotropy: aniso }),
+    bumpMap: finalizeTex(bmpC, { repeat: [1.5, 2.5], srgb: false, maxAnisotropy: aniso }),
+    roughnessMap: finalizeTex(rghC, { repeat: [1.5, 2.5], srgb: false, maxAnisotropy: aniso }),
+  };
+}
+
+/**
+ * Large abstract charcoal/white/grey textured artwork for the right accent wall.
+ */
+export function createAbstractWallArtTexture(aniso = 8) {
+  const w = 1024;
+  const h = 640;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Deep charcoal-slate background matching the photo's right accent wall
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#272c33');
+  bg.addColorStop(0.5, '#343b44');
+  bg.addColorStop(1, '#23272e');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Sweeping misty grey & slate mountain/cloud strata
+  const bands = [
+    { y0: 420, amp: 135, col: 'rgba(92,102,115,0.45)' },
+    { y0: 360, amp: 165, col: 'rgba(136,144,154,0.38)' },
+    { y0: 470, amp: 120, col: 'rgba(218,222,228,0.42)' },
+    { y0: 530, amp: 95, col: 'rgba(242,243,245,0.52)' },
+  ];
+  bands.forEach((b, bi) => {
+    ctx.fillStyle = b.col;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let x = 0; x <= w; x += 16) {
+      const t = x / w;
+      const ridge =
+        Math.sin(t * Math.PI * (2.2 + bi * 0.5) + bi * 1.4) * b.amp * 0.65 +
+        Math.cos(t * Math.PI * (5.1 - bi * 0.4) + bi) * b.amp * 0.35;
+      ctx.lineTo(x, b.y0 - Math.abs(ridge));
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+  });
+
+  // Bold white/silver plaster palette-knife diagonal strokes (matching photo's bright abstract streaks)
+  for (let i = 0; i < 42; i++) {
+    const x0 = hash2(i, 1, 701) * w;
+    const y0 = 140 + hash2(i, 2, 702) * (h - 160);
+    const len = 80 + hash2(i, 3, 703) * 260;
+    const ang = -0.35 + (hash2(i, 4, 704) - 0.5) * 0.55;
+    const bright = hash2(i, 5, 705);
+    const alpha = 0.14 + bright * 0.32;
+    const lum = Math.round(180 + bright * 72);
+    ctx.strokeStyle = `rgba(${lum},${lum + 2},${lum + 4},${alpha.toFixed(2)})`;
+    ctx.lineWidth = 6 + hash2(i, 6, 706) * 28;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+
+  // Subtle canvas weave & plaster grit
+  for (let i = 0; i < 3200; i++) {
+    const x = hash2(i, 7, 707) * w;
+    const y = hash2(i, 8, 708) * h;
+    ctx.fillStyle = hash2(i, 9, 709) > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(15,18,22,0.08)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = aniso;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Cool twilight/dusk exterior backdrop with lush green trees & terrace seen through back windows.
+ */
+export function createDuskExteriorTexture(aniso = 8) {
+  const w = 1024;
+  const h = 512;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Cool dusk blue-grey sky gradient
+  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.65);
+  sky.addColorStop(0, '#3e546e');
+  sky.addColorStop(0.5, '#597491');
+  sky.addColorStop(1, '#7c96ad');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+
+  // Outdoor stone/concrete terrace floor
+  const patio = ctx.createLinearGradient(0, h * 0.62, 0, h);
+  patio.addColorStop(0, '#5a636b');
+  patio.addColorStop(1, '#3d454d');
+  ctx.fillStyle = patio;
+  ctx.fillRect(0, h * 0.62, w, h * 0.38);
+
+  // Distant architectural garden wall & warm terrace glow
+  ctx.fillStyle = '#384652';
+  ctx.fillRect(0, h * 0.50, w, h * 0.14);
+
+  // Layered lush dusk-lit green trees & foliage clusters
+  for (let i = 0; i < 190; i++) {
+    const x = hash2(i, 1, 801) * w;
+    const y = h * 0.14 + hash2(i, 2, 802) * h * 0.54;
+    const r = 18 + hash2(i, 3, 803) * 56;
+    const shade = hash2(i, 4, 804);
+    const rr = Math.round(28 + shade * 38);
+    const gg = Math.round(54 + shade * 62);
+    const bb = Math.round(46 + shade * 42);
+    ctx.fillStyle = `rgba(${rr},${gg},${bb},0.78)`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Warm outdoor terrace cafe table silhouettes & soft dusk light reflections
+  ctx.fillStyle = 'rgba(138, 108, 80, 0.72)';
+  ctx.beginPath();
+  ctx.ellipse(w * 0.30, h * 0.72, 62, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(w * 0.74, h * 0.74, 68, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = aniso;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Clean realistic laptop screen UI texture for the two open pink/rose-gold laptops.
+ */
+export function createLaptopScreenTexture(variant = 0) {
+  const w = 512;
+  const h = 320;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  if (variant === 0) {
+    // Crisp light productivity dashboard / document view
+    ctx.fillStyle = '#f4f6fa';
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#e4e8f0';
+    ctx.fillRect(0, 0, w, 26);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(16, 40, 120, 256);
+    ctx.fillRect(150, 40, 346, 256);
+    ctx.fillStyle = '#4c7be8';
+    ctx.fillRect(166, 56, 130, 14);
+    ctx.fillStyle = '#c8d1e0';
+    for (let i = 0; i < 9; i++) {
+      ctx.fillRect(166, 86 + i * 20, 210 + (i % 3) * 38, 9);
+    }
+    ctx.fillStyle = '#d4dae6';
+    for (let i = 0; i < 7; i++) {
+      ctx.fillRect(28, 56 + i * 26, 88, 10);
+    }
+  } else {
+    // Warm editorial / slide presentation view
+    const bg = ctx.createLinearGradient(0, 0, w, h);
+    bg.addColorStop(0, '#eef2f9');
+    bg.addColorStop(1, '#dce5f4');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#253047';
+    ctx.fillRect(0, 0, w, 24);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(28, 42, 456, 246);
+    ctx.fillStyle = '#e58e73';
+    ctx.fillRect(52, 68, 150, 16);
+    ctx.fillStyle = '#3a4a68';
+    ctx.fillRect(52, 96, 260, 10);
+    ctx.fillStyle = '#9aa8be';
+    ctx.fillRect(52, 118, 220, 8);
+    // Mini bar chart graphic on right of slide
+    const cols = ['#4b7bec', '#e58e73', '#45aaf2', '#a55eea'];
+    cols.forEach((col, idx) => {
+      ctx.fillStyle = col;
+      const bh = 48 + idx * 24;
+      ctx.fillRect(326 + idx * 32, 246 - bh, 22, bh);
+    });
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
