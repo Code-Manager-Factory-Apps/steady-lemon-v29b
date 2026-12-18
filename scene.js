@@ -3,6 +3,7 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
     import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { buildPerson } from './person.js';
 
     let redraw=true;
     THREE.DefaultLoadingManager.onLoad=()=>{redraw=true};
@@ -105,11 +106,6 @@
     const glassMat = new THREE.MeshPhysicalMaterial({
       color: 0xdbe7e8, roughness: 0.08, metalness: 0.05, transmission: 0.65, transparent: true, opacity: 0.72
     });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0x9b684b, roughness: 0.62 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: 0x171515, roughness: 0.85 });
-    const poloMat = new THREE.MeshStandardMaterial({ color: 0x34394d, roughness: 0.82 });
-    const trousersMat = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.78 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x18191d, roughness: 0.48 });
 
     // --- Room Shell (Closed 4.6m x 4.0m x 2.75m room) ---
     const roomW = 4.6, roomD = 4.0, roomH = 2.75;
@@ -315,87 +311,9 @@
     });
 
     // --- Seated Person (Complete 3D Human Figure) ---
-    const person = new THREE.Group();
-    person.position.set(0, 0, -0.13);
-    scene.add(person);
-
     const vec = a=>new THREE.Vector3(...a);
-    function surface(group,geometry,mat) {
-      const m=new THREE.Mesh(geometry,mat);m.castShadow=true;m.receiveShadow=true;group.add(m);return m;
-    }
-    function oval(group,mat,center,radii) {
-      const m=surface(group,new THREE.SphereGeometry(1,36,28),mat);
-      m.position.set(...center);m.scale.set(...radii);return m;
-    }
-    // Elliptical sections interpolate along each limb, including the elbow and wrist.
-    function sculpt(group,sections,mat,n=48) {
-      const centers=sections.map(s=>vec(s.slice(0,3)));
-      const path=new THREE.CatmullRomCurve3(centers,false,'centripetal');
-      const profile=new THREE.CatmullRomCurve3(sections.map((s,i)=>vec([s[3],s[4],i*.1])),false,'catmullrom',.35);
-      const vertices=[],indices=[],uv=[];const rows=(sections.length-1)*5;
-      for(let j=0;j<=rows;j++) {
-        const t=j/rows,c=path.getPoint(t),axis=path.getTangent(t).normalize(),r=profile.getPoint(t);
-        const b=new THREE.Vector3().crossVectors(new THREE.Vector3(1,0,0),axis).normalize();
-        const a=new THREE.Vector3().crossVectors(axis,b).normalize();
-        for(let i=0;i<n;i++) {
-          const ang=i*2*Math.PI/n;
-          const p=c.clone().addScaledVector(a,r.x*Math.cos(ang)).addScaledVector(b,r.y*Math.sin(ang));
-          vertices.push(p.x,p.y,p.z);uv.push(i/n,t);
-          if(j<rows){let k=j*n+i,l=j*n+(i+1)%n;indices.push(k,k+n,l,l,k+n,l+n)}
-        }
-      }
-      for(let i=1;i<n-1;i++){indices.push(0,i,i+1,rows*n,rows*n+i+1,rows*n+i)}
-      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-      g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(indices);g.computeVertexNormals();return surface(group,g,mat);
-    }
-    const cloth=new THREE.MeshStandardMaterial({color:0x33394d,roughness:.96});
-    skinMat.color.setHex(0x986346);
-    const torso=sculpt(person,[[0,.53,0,.17,.12],[0,.58,.008,.247,.165],[0,.603,.014,.257,.17],[0,.622,.008,.25,.164],[0,.65,.016,.248,.17],[0,.68,.007,.244,.165],[0,.72,.01,.238,.163],[0,.8,-.01,.229,.157],[0,.925,-.024,.244,.16],[0,1.035,-.028,.262,.15],[0,1.105,-.034,.254,.138],[0,1.145,-.03,.185,.103],[0,1.18,-.026,.091,.076]],poloMat);
-
-    // Fit the photograph's fabric to the full torso. Front UVs track the
-    // shoulder, chest and waist widths independently to preserve clothing folds.
-    const shirtTexture=new THREE.TextureLoader().load('assets/polo.jpg');
-    shirtTexture.colorSpace=THREE.SRGBColorSpace;
-    const sourceRows=[[.53,875,575,276],[.58,847,575,285],[.65,733,570,274],[.8,546,565,278],[.93,350,569,274],[1.035,188,567,282],[1.105,103,569,259],[1.145,56,568,166],[1.18,26,568,92]];
-    const posAttr=torso.geometry.attributes.position,uvAttr=torso.geometry.attributes.uv;
-    for(let i=0;i<posAttr.count;i++){
-      const y=posAttr.getY(i),j=Math.max(1,sourceRows.findIndex(r=>r[0]>=y)),a=sourceRows[j-1],b=sourceRows[j],t=THREE.MathUtils.clamp((y-a[0])/(b[0]-a[0]),0,1);
-      const x=Math.cos((i%48)/48*2*Math.PI),v=THREE.MathUtils.lerp(a[1],b[1],t);
-      const back=Math.sin((i%48)/48*2*Math.PI)<0;
-      uvAttr.setXY(i,(back?460+x*70:THREE.MathUtils.lerp(a[2],b[2],t)+x*THREE.MathUtils.lerp(a[3],b[3],t))/1280,1-(back?380+(1.15-y)*500:v)/939);
-    }
-    torso.material=new THREE.MeshStandardMaterial({map:shirtTexture,roughness:.96});
-    for(const h of [-1,1]) {
-      oval(person,poloMat,[.212*h,1.065,-.028],[.088,.083,.101]);
-      const s=(rows)=>rows.map(([x,...rest])=>[x*h,...rest]);
-      sculpt(person,s([[.095,.535,0,.107,.116],[.126,.563,.12,.124,.105],[.14,.563,.25,.111,.095],[.15,.541,.366,.092,.088],[.15,.498,.405,.084,.085],[.151,.411,.409,.071,.071],[.148,.29,.389,.072,.077],[.149,.172,.39,.056,.06],[.148,.078,.405,.055,.057]]),trousersMat);
-      oval(person,shoeMat,[h*.148,.052,.455],[.068,.052,.124]);
-      sculpt(person,s([[.242,1.079,-.034,.060,.064],[.269,1.01,-.015,.066,.070],[.291,.917,.001,.070,.069],[.315,.827,.035,.062,.066],[.326,.778,.078,.061,.061],[.313,.756,.129,.065,.063],[.286,.722,.213,.053,.05],[.243,.683,.292,.034,.033],[.229,.673,.315,.035,.027]]),skinMat);
-      sculpt(person,s([[.167,1.108,-.028,.055,.089],[.210,1.095,-.028,.076,.101],[.248,1.054,-.02,.084,.104],[.277,.984,-.012,.084,.09],[.291,.934,-.002,.08,.085],[.293,.924,0,.081,.084]]),poloMat);
-      sculpt(person,s([[.292,.938,-.003,.081,.085],[.294,.925,0,.081,.085],[.295,.918,.002,.078,.082]]),cloth);
-      sculpt(person,s([[.244,.684,.29,.03,.025],[.229,.673,.314,.037,.026],[.21,.66,.342,.045,.025],[.195,.647,.365,.044,.021],[.19,.641,.375,.038,.016]]),skinMat);
-      for(let i=0;i<4;i++) {
-        const x=.162+i*.020,len=[.075,.082,.077,.061][i];
-        const nail=oval(person,new THREE.MeshStandardMaterial({color:0xb1836b,roughness:.65}),[h*(x-.016),.605,.379+len],[.006,.0025,.007]);nail.rotation.x=.65;
-        sculpt(person,s([[x+.01,.649,.357,.012,.014],[x,.641,.377,.011,.013],[x-.011,.626,.38+len*.46,.01,.011],[x-.016,.608,.38+len*.82,.009,.009],[x-.017,.599,.38+len,.006,.007],[x-.017,.597,.383+len,.001,.001]]),skinMat,16);
-      }
-      sculpt(person,s([[.196,.667,.322,.021,.019],[.177,.664,.332,.018,.016],[.149,.655,.349,.013,.012],[.139,.648,.36,.011,.01],[.136,.647,.364,.003,.003]]),skinMat,20);
-    }
-    // The collar, buttons, seam stitching and crest are registered to the shirt's UVs.
-    const texLoader=new THREE.TextureLoader();
-    loader.load('assets/head.glb',({scene:model})=>{
-      const eyeTexture=texLoader.load('assets/eye.jpg');eyeTexture.colorSpace=THREE.SRGBColorSpace;
-      const eyeMat=new THREE.MeshStandardMaterial({map:eyeTexture,roughness:.48,side:THREE.DoubleSide});
-      new THREE.FileLoader().setResponseType('json').load('assets/eyes.json',parts=>{
-        for(const part of parts){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(part.positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(part.uv,2));g.setIndex(part.indices);g.computeVertexNormals();surface(model,g,eyeMat)}
-        redraw=true;
-      });
-      const tex=texLoader.load('assets/head-color.jpg');tex.flipY=true;tex.colorSpace=THREE.SRGBColorSpace;
-      model.traverse(o=>{if(o.isMesh&&o.name==="LeePerrySmith"){const p=o.geometry.attributes.position;
-        for(let i=0;i<p.count;i++){const y=p.getY(i),blend=THREE.MathUtils.smoothstep(-y,1.25,3.8);p.setXYZ(i,p.getX(i)*(1-.55*blend),y,p.getZ(i)*(1-.32*blend))}
-        o.geometry.computeVertexNormals();o.material=new THREE.MeshStandardMaterial({map:tex,roughness:.83});o.castShadow=true;o.receiveShadow=true}});
-      model.scale.setScalar(.053);model.position.set(.004,1.256,-.050);person.add(model);
-    });
+    const texLoader = new THREE.TextureLoader();
+    buildPerson(scene, loader, texLoader, () => { redraw = true; });
     // --- Lighting ---
     const hemiLight = new THREE.HemisphereLight(0xfff8ed, 0xe0d4c8, 1.65);
     scene.add(hemiLight);
