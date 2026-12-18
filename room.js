@@ -7,6 +7,7 @@ import {
   createWoodMaps,
   createAbstractWallArtTexture,
   createDuskExteriorTexture,
+  createDuskBuildingFacadeTexture,
   createLinearAOTexture,
 } from './textures.js';
 
@@ -138,31 +139,105 @@ function buildSplitACUnit() {
 }
 
 /**
- * Builds a small 3D dusk-lit tree/shrub cluster for the outdoor terrace outside the windows.
+ * Builds a 3D street-tree canopy seen from above (3rd-floor vantage).
+ * Placed so only the lush dusk-lit treetop crowns appear below the window sill — no ground/trunks near the window.
  */
-function buildOutdoorTree(x, z, scale = 1.0) {
+function buildTreetopCanopy(x, topY, z, scale = 1.0, seed = 1) {
   const g = new THREE.Group();
-  g.position.set(x, 0, z);
+  g.position.set(x, topY, z);
 
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3b332c, roughness: 0.9 });
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.06 * scale, 0.09 * scale, 1.3 * scale, 8), trunkMat);
-  trunk.position.y = 0.65 * scale;
-  g.add(trunk);
-
-  const leafColors = [0x244235, 0x2f5440, 0x1e382e, 0x395f48];
+  // Cool dusk-shaded canopy foliage palette (darker deep green-blue undersides, slightly lighter dusk-lit tops)
+  const leafPalette = [0x1c312b, 0x243d34, 0x2c483d, 0x182b26, 0x325144];
   const clusters = [
-    [0, 1.55, 0, 0.62],
-    [-0.38, 1.32, 0.18, 0.46],
-    [0.42, 1.38, -0.15, 0.48],
-    [0.12, 1.92, 0.1, 0.44],
-    [-0.22, 1.78, -0.22, 0.42],
+    [0.0, -0.35, 0.0, 1.35, 0.85],
+    [-0.95, -0.58, 0.35, 1.05, 0.72],
+    [0.92, -0.52, -0.25, 1.12, 0.76],
+    [0.25, -0.18, 0.68, 0.92, 0.66],
+    [-0.42, -0.22, -0.72, 0.98, 0.68],
+    [0.65, -0.78, 0.72, 0.88, 0.65],
+    [-0.75, -0.82, -0.55, 0.90, 0.65],
   ];
-  clusters.forEach(([cx, cy, cz, r], i) => {
-    const mat = new THREE.MeshStandardMaterial({ color: leafColors[i % leafColors.length], roughness: 0.85 });
+  clusters.forEach(([cx, cy, cz, r, sy], i) => {
+    const col = leafPalette[(i + seed) % leafPalette.length];
+    const mat = new THREE.MeshStandardMaterial({
+      color: col,
+      emissive: col,
+      emissiveIntensity: 0.24,
+      roughness: 0.92,
+      metalness: 0.0,
+      envMapIntensity: 0.1,
+    });
     const blob = new THREE.Mesh(new THREE.DodecahedronGeometry(r * scale, 1), mat);
     blob.position.set(cx * scale, cy * scale, cz * scale);
+    blob.scale.set(1.05, sy, 1.0);
+    blob.rotation.set((seed + i) * 0.4, (seed * 2 + i) * 0.7, 0);
     g.add(blob);
   });
+  return g;
+}
+
+/**
+ * Builds a 3D dusk urban building block rooted far below at street level (y = -9.5)
+ * with flat parapet roof, rooftop mechanical detail, and lit/unlit apartment/office windows.
+ */
+function buildDuskBuilding(x, z, bw, bd, roofY, facadeTex, roofColor = 0x2d3744, emissiveBoost = 0.48) {
+  const groundY = -9.5;
+  const bh = Math.max(2.0, roofY - groundY);
+  const g = new THREE.Group();
+  g.position.set(x, groundY, z);
+
+  const sideMat = new THREE.MeshStandardMaterial({
+    map: facadeTex,
+    emissiveMap: facadeTex,
+    emissive: new THREE.Color(0xcfd8e6),
+    emissiveIntensity: emissiveBoost,
+    roughness: 0.88,
+    metalness: 0.04,
+    envMapIntensity: 0.08,
+  });
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: roofColor,
+    emissive: roofColor,
+    emissiveIntensity: 0.22,
+    roughness: 0.92,
+    metalness: 0.02,
+    envMapIntensity: 0.08,
+  });
+  const parapetMat = new THREE.MeshStandardMaterial({
+    color: 0x3b4858,
+    emissive: 0x26313e,
+    emissiveIntensity: 0.25,
+    roughness: 0.88,
+    envMapIntensity: 0.08,
+  });
+
+  // Main building volume (top face uses roofMat, sides use facadeTex)
+  const mats = [sideMat, sideMat, roofMat, roofMat, sideMat, sideMat];
+  const body = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), mats);
+  body.position.y = bh / 2;
+  g.add(body);
+
+  // Subtle parapet rim around the flat rooftop (reads clearly from 3rd-floor angle)
+  const pH = 0.28;
+  const pT = 0.18;
+  const frontParapet = new THREE.Mesh(new THREE.BoxGeometry(bw, pH, pT), parapetMat);
+  frontParapet.position.set(0, bh + pH / 2, bd / 2 - pT / 2);
+  g.add(frontParapet);
+  const backParapet = new THREE.Mesh(new THREE.BoxGeometry(bw, pH, pT), parapetMat);
+  backParapet.position.set(0, bh + pH / 2, -bd / 2 + pT / 2);
+  g.add(backParapet);
+  const leftParapet = new THREE.Mesh(new THREE.BoxGeometry(pT, pH, bd), parapetMat);
+  leftParapet.position.set(-bw / 2 + pT / 2, bh + pH / 2, 0);
+  g.add(leftParapet);
+  const rightParapet = new THREE.Mesh(new THREE.BoxGeometry(pT, pH, bd), parapetMat);
+  rightParapet.position.set(bw / 2 - pT / 2, bh + pH / 2, 0);
+  g.add(rightParapet);
+
+  // Small rooftop stairwell / HVAC penthouse box
+  const hvac = new THREE.Mesh(new THREE.BoxGeometry(bw * 0.28, 0.72, bd * 0.26), parapetMat);
+  hvac.position.set(bw * 0.16, bh + 0.36, -bd * 0.12);
+  g.add(hvac);
+
   return g;
 }
 
@@ -411,15 +486,16 @@ export function buildRoom(scene, maxAnisotropy = 8) {
     winGroup.add(mullion);
   }
 
-  // Subtle reflective glass pane across the window opening
+  // Mostly transparent window glass with only very subtle specular sheen — NO interior envMap mirroring
   const winGlassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x9ab4cc,
-    roughness: 0.08,
-    metalness: 0.05,
+    color: 0xaec4d8,
+    roughness: 0.14,
+    metalness: 0.0,
     transparent: true,
-    opacity: 0.18,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
+    opacity: 0.055,
+    clearcoat: 0.08,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 0.0,
     depthWrite: false,
   });
   const winGlass = new THREE.Mesh(new THREE.PlaneGeometry(winW - 0.06, h - 0.08), winGlassMat);
@@ -463,47 +539,103 @@ export function buildRoom(scene, maxAnisotropy = 8) {
     winGroup.add(hem);
   }
 
-  // --- 6. Dusk Exterior Terrace & Trees Diorama Behind the Back Windows ---
+  // --- 6. Realistic 3rd-Floor Dusk Exterior (Sky, Clouds, Distant City Skyline, Rooftops & Treetops Below) ---
   const exteriorGroup = new THREE.Group();
   exteriorGroup.name = 'duskExterior';
   roomGroup.add(exteriorGroup);
 
-  // Dusk sky & distant foliage backdrop
-  const backdropMat = new THREE.MeshBasicMaterial({ map: duskTex });
-  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(14.5, 6.2), backdropMat);
-  backdrop.position.set(0.6, 2.35, -hd - 4.6);
+  // Far dusk sky, soft clouds & distant horizon skyline backdrop (wide enough for all oblique window presets)
+  const backdropMat = new THREE.MeshBasicMaterial({ map: duskTex, fog: false });
+  const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(148, 52), backdropMat);
+  backdrop.position.set(1.0, 8.6, -56);
   exteriorGroup.add(backdrop);
 
-  // Outdoor stone terrace slab
-  const terraceMat = new THREE.MeshStandardMaterial({ color: 0x4b5560, roughness: 0.88 });
-  const terrace = new THREE.Mesh(new THREE.PlaneGeometry(12.0, 4.8), terraceMat);
-  terrace.rotation.x = -Math.PI / 2;
-  terrace.position.set(0.6, -0.02, -hd - 2.3);
-  exteriorGroup.add(terrace);
+  // Distant ground/street plane far below the 3rd floor (y = -9.5m)
+  const streetGroundMat = new THREE.MeshBasicMaterial({ color: 0x1c242e });
+  const streetGround = new THREE.Mesh(new THREE.PlaneGeometry(148, 62), streetGroundMat);
+  streetGround.rotation.x = -Math.PI / 2;
+  streetGround.position.set(1.0, -9.5, -31);
+  exteriorGroup.add(streetGround);
 
-  // Outdoor patio tables visible through the dusk windows (like in the photo!)
-  const patioWoodMat = new THREE.MeshStandardMaterial({ color: 0x7b634b, roughness: 0.72 });
-  const patioFrameMat = new THREE.MeshStandardMaterial({ color: 0x222830, roughness: 0.6 });
-  for (const [tx, tz] of [[-0.85, -hd - 1.65], [2.15, -hd - 1.95]]) {
-    const pTop = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.04, 20), patioWoodMat);
-    pTop.position.set(tx, 0.74, tz);
-    exteriorGroup.add(pTop);
-    const pLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.74, 10), patioFrameMat);
-    pLeg.position.set(tx, 0.37, tz);
-    exteriorGroup.add(pLeg);
-    // Two simple outdoor chairs around each patio table
-    for (const ang of [0.4, 2.5]) {
-      const ch = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.42), patioFrameMat);
-      ch.position.set(tx + Math.cos(ang) * 0.76, 0.24, tz + Math.sin(ang) * 0.76);
-      exteriorGroup.add(ch);
-    }
+  // Distant warm streetlamp pools far below along the avenue (z ~ -13.5, y = -9.4)
+  const lampGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd18c, transparent: true, opacity: 0.85 });
+  for (const lx of [-10.5, -4.2, 2.0, 8.2, 14.5]) {
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), lampGlowMat);
+    bulb.position.set(lx, -5.2, -13.2);
+    exteriorGroup.add(bulb);
   }
 
-  // 3D lush dusk-lit trees/shrubs outside the glass
-  exteriorGroup.add(buildOutdoorTree(-2.1, -hd - 1.3, 1.05));
-  exteriorGroup.add(buildOutdoorTree(-0.25, -hd - 2.6, 1.15));
-  exteriorGroup.add(buildOutdoorTree(1.2, -hd - 2.9, 1.25));
-  exteriorGroup.add(buildOutdoorTree(3.2, -hd - 1.5, 1.0));
+  // Reusable dusk building facade textures
+  const facadeTexA = createDuskBuildingFacadeTexture(1, 4);
+  const facadeTexB = createDuskBuildingFacadeTexture(2, 4);
+  const facadeTexC = createDuskBuildingFacadeTexture(3, 4);
+
+  // Mid-ground town/city building blocks across the street (rooftops below/near 3rd-floor eye level)
+  const midBuildings = [
+    [-19.5, -19.0, 6.4, 5.4, -1.1, facadeTexC, 0x2c3846],
+    [-12.5, -18.5, 6.2, 5.4, -0.6, facadeTexA, 0x2b3644],
+    [-5.8, -19.2, 5.6, 5.2, -1.5, facadeTexB, 0x313c4b],
+    [0.8, -18.8, 6.4, 5.0, -1.9, facadeTexC, 0x293442],
+    [7.6, -19.5, 5.8, 5.4, -0.9, facadeTexA, 0x2f3b49],
+    [14.2, -18.6, 6.4, 5.2, -1.4, facadeTexB, 0x2c3846],
+    [21.2, -19.2, 6.6, 5.4, -0.8, facadeTexC, 0x2f3b49],
+    // Second row slightly further back & slightly taller
+    [-23.0, -28.6, 7.4, 6.0, 0.9, facadeTexB, 0x323f4f],
+    [-15.0, -28.5, 7.4, 6.2, 0.8, facadeTexC, 0x334050],
+    [-7.2, -29.0, 6.8, 6.0, 1.3, facadeTexA, 0x2e3b4b],
+    [0.2, -28.2, 7.2, 6.2, 0.2, facadeTexB, 0x354354],
+    [8.2, -29.4, 6.6, 5.8, 1.8, facadeTexC, 0x2d3a4a],
+    [15.8, -28.0, 7.4, 6.0, 0.6, facadeTexA, 0x323f4f],
+    [23.8, -28.8, 7.2, 6.2, 1.2, facadeTexB, 0x334050],
+  ];
+  for (const [bx, bz, bw, bd, ry, fTex, rCol] of midBuildings) {
+    exteriorGroup.add(buildDuskBuilding(bx, bz, bw, bd, ry, fTex, rCol, 0.46));
+  }
+
+  // Occasional taller skyline towers further back toward the horizon
+  const farTowers = [
+    [-11.5, -41.5, 6.4, 5.8, 4.4, facadeTexB, 0x39485b],
+    [-2.4, -43.0, 5.8, 5.4, 3.2, facadeTexA, 0x3c4b5e],
+    [5.8, -42.0, 6.6, 5.8, 5.1, facadeTexC, 0x374658],
+    [14.8, -41.0, 6.2, 5.6, 3.8, facadeTexB, 0x3a495c],
+  ];
+  for (const [bx, bz, bw, bd, ry, fTex, rCol] of farTowers) {
+    exteriorGroup.add(buildDuskBuilding(bx, bz, bw, bd, ry, fTex, rCol, 0.34));
+  }
+
+  // Soft atmospheric dusk haze veil between mid-ground & far skyline for realistic depth
+  const hazeCanvas = document.createElement('canvas');
+  hazeCanvas.width = 16;
+  hazeCanvas.height = 128;
+  const hCtx = hazeCanvas.getContext('2d');
+  const hGrad = hCtx.createLinearGradient(0, 0, 0, 128);
+  hGrad.addColorStop(0.0, 'rgba(98, 118, 142, 0.0)');
+  hGrad.addColorStop(0.45, 'rgba(98, 118, 142, 0.26)');
+  hGrad.addColorStop(1.0, 'rgba(62, 78, 98, 0.32)');
+  hCtx.fillStyle = hGrad;
+  hCtx.fillRect(0, 0, 16, 128);
+  const hazeTex = new THREE.CanvasTexture(hazeCanvas);
+  const hazeMat = new THREE.MeshBasicMaterial({ map: hazeTex, transparent: true, depthWrite: false });
+  const hazePlane = new THREE.Mesh(new THREE.PlaneGeometry(128, 22), hazeMat);
+  hazePlane.position.set(1.0, -0.5, -35.0);
+  exteriorGroup.add(hazePlane);
+
+  // 3D street-tree canopies seen from above (crowns sitting at/below window sill height, far below room floor)
+  const treetops = [
+    [-7.6, -0.25, -9.8, 1.35, 1],
+    [-4.2, -0.45, -10.6, 1.28, 2],
+    [-1.1, -0.55, -9.6, 1.22, 3],
+    [2.1, -0.35, -10.8, 1.32, 4],
+    [5.4, -0.48, -9.9, 1.26, 5],
+    [8.8, -0.30, -10.5, 1.34, 6],
+    // Slightly deeper second row of canopies between buildings
+    [-2.8, -0.95, -14.8, 1.42, 7],
+    [3.8, -0.85, -14.5, 1.38, 8],
+    [10.2, -0.90, -15.2, 1.40, 9],
+  ];
+  for (const [tx, ty, tz, sc, sd] of treetops) {
+    exteriorGroup.add(buildTreetopCanopy(tx, ty, tz, sc, sd));
+  }
 
   // --- 7. Suspended Black-Grid Acoustic Ceiling, Downlights, AC Vents, Pendants & Track Rail ---
   const ceilingGroup = new THREE.Group();

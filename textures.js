@@ -1648,62 +1648,201 @@ export function createAbstractWallArtTexture(aniso = 8) {
 }
 
 /**
- * Cool twilight/dusk exterior backdrop with lush green trees & terrace seen through back windows.
+ * Cool blue-grey 3rd-floor dusk sky, soft layered twilight clouds, distant skyline & horizon haze.
+ * Horizon sits near the lower-middle of the canvas so from a 3rd-floor window the upper panes
+ * show dusk sky and soft clouds while distant rooftops and city lights sit along the horizon.
  */
 export function createDuskExteriorTexture(aniso = 8) {
-  const w = 1024;
-  const h = 512;
+  const w = 2048;
+  const h = 1024;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
 
-  // Cool dusk blue-grey sky gradient
-  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.65);
-  sky.addColorStop(0, '#3e546e');
-  sky.addColorStop(0.5, '#597491');
-  sky.addColorStop(1, '#7c96ad');
+  // 1. Cool blue-grey dusk sky gradient with subtle twilight horizon band
+  const sky = ctx.createLinearGradient(0, 0, 0, h * 0.72);
+  sky.addColorStop(0.0, '#23354c');
+  sky.addColorStop(0.28, '#364d68');
+  sky.addColorStop(0.54, '#526c88');
+  sky.addColorStop(0.76, '#758ba3');
+  sky.addColorStop(0.90, '#8d9ba9');
+  sky.addColorStop(1.0, '#6c7c8d');
   ctx.fillStyle = sky;
   ctx.fillRect(0, 0, w, h);
 
-  // Outdoor stone/concrete terrace floor
-  const patio = ctx.createLinearGradient(0, h * 0.62, 0, h);
-  patio.addColorStop(0, '#5a636b');
-  patio.addColorStop(1, '#3d454d');
-  ctx.fillStyle = patio;
-  ctx.fillRect(0, h * 0.62, w, h * 0.38);
+  // Subtle warm-cool twilight glow low on the horizon
+  const horizGlow = ctx.createRadialGradient(w * 0.56, h * 0.64, 40, w * 0.56, h * 0.64, w * 0.48);
+  horizGlow.addColorStop(0, 'rgba(182, 168, 162, 0.28)');
+  horizGlow.addColorStop(0.45, 'rgba(138, 150, 168, 0.14)');
+  horizGlow.addColorStop(1, 'rgba(70, 92, 118, 0)');
+  ctx.fillStyle = horizGlow;
+  ctx.fillRect(0, 0, w, h * 0.78);
 
-  // Distant architectural garden wall & warm terrace glow
-  ctx.fillStyle = '#384652';
-  ctx.fillRect(0, h * 0.50, w, h * 0.14);
-
-  // Layered lush dusk-lit green trees & foliage clusters
-  for (let i = 0; i < 190; i++) {
-    const x = hash2(i, 1, 801) * w;
-    const y = h * 0.14 + hash2(i, 2, 802) * h * 0.54;
-    const r = 18 + hash2(i, 3, 803) * 56;
-    const shade = hash2(i, 4, 804);
-    const rr = Math.round(28 + shade * 38);
-    const gg = Math.round(54 + shade * 62);
-    const bb = Math.round(46 + shade * 42);
-    ctx.fillStyle = `rgba(${rr},${gg},${bb},0.78)`;
+  // 2. Soft layered dusk clouds across upper sky
+  for (let i = 0; i < 65; i++) {
+    const cx = hash2(i, 1, 911) * w;
+    const cy = h * 0.08 + hash2(i, 2, 913) * h * 0.46;
+    const rx = 90 + hash2(i, 3, 917) * 240;
+    const ry = 14 + hash2(i, 4, 919) * 38;
+    const alpha = 0.05 + hash2(i, 5, 923) * 0.11;
+    const light = hash2(i, 6, 929) > 0.45;
+    const grad = ctx.createRadialGradient(cx, cy - ry * 0.2, rx * 0.08, cx, cy, rx);
+    if (light) {
+      grad.addColorStop(0, `rgba(185, 198, 214, ${alpha})`);
+      grad.addColorStop(0.6, `rgba(136, 156, 178, ${alpha * 0.55})`);
+      grad.addColorStop(1, 'rgba(90, 112, 138, 0)');
+    } else {
+      grad.addColorStop(0, `rgba(54, 72, 95, ${alpha * 1.15})`);
+      grad.addColorStop(0.6, `rgba(68, 88, 112, ${alpha * 0.5})`);
+      grad.addColorStop(1, 'rgba(68, 88, 112, 0)');
+    }
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
-  // Warm outdoor terrace cafe table silhouettes & soft dusk light reflections
-  ctx.fillStyle = 'rgba(138, 108, 80, 0.72)';
-  ctx.beginPath();
-  ctx.ellipse(w * 0.30, h * 0.72, 62, 16, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(w * 0.74, h * 0.74, 68, 18, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // 3. Lower haze/ground fade below horizon (distant urban valley)
+  const lowerFade = ctx.createLinearGradient(0, h * 0.62, 0, h);
+  lowerFade.addColorStop(0.0, 'rgba(92, 108, 126, 0.35)');
+  lowerFade.addColorStop(0.35, '#3b4a5c');
+  lowerFade.addColorStop(1.0, '#232e3b');
+  ctx.fillStyle = lowerFade;
+  ctx.fillRect(0, h * 0.62, w, h * 0.38);
+
+  // 4. Far distant city skyline silhouette along the horizon (occasional taller blocks)
+  const horizonY = h * 0.64;
+  let bx = 0;
+  let idx = 0;
+  while (bx < w) {
+    const bw = 24 + Math.floor(hash2(idx, 1, 941) * 56);
+    const isTall = hash2(idx, 2, 947) > 0.80;
+    const bh = isTall
+      ? 72 + hash2(idx, 3, 953) * 105
+      : 22 + hash2(idx, 3, 953) * 54;
+    const shade = hash2(idx, 4, 967);
+    const r = Math.round(52 + shade * 24);
+    const g = Math.round(66 + shade * 26);
+    const b = Math.round(84 + shade * 28);
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(bx, horizonY - bh, bw - 2, bh + h * 0.36);
+
+    // Occasional tiny distant lit windows on far towers
+    const cols = Math.max(2, Math.floor((bw - 8) / 7));
+    const rows = Math.max(2, Math.floor((bh - 10) / 9));
+    for (let ry = 0; ry < rows; ry++) {
+      for (let cx = 0; cx < cols; cx++) {
+        const lit = hash2(idx * 31 + cx, ry * 17, 971);
+        if (lit > 0.78) {
+          const warm = lit > 0.88;
+          ctx.fillStyle = warm
+            ? `rgba(255, 220, 158, ${0.28 + (lit - 0.78) * 1.6})`
+            : `rgba(204, 224, 245, ${0.20 + (lit - 0.78) * 1.2})`;
+          ctx.fillRect(bx + 4 + cx * 7, horizonY - bh + 6 + ry * 9, 3.2, 4.2);
+        }
+      }
+    }
+    bx += bw + Math.floor(hash2(idx, 5, 977) * 8);
+    idx++;
+  }
+
+  // 5. Soft atmospheric dusk haze band over the far skyline for distance depth
+  const haze = ctx.createLinearGradient(0, horizonY - 120, 0, horizonY + 90);
+  haze.addColorStop(0.0, 'rgba(118, 138, 160, 0)');
+  haze.addColorStop(0.55, 'rgba(122, 140, 160, 0.34)');
+  haze.addColorStop(1.0, 'rgba(66, 82, 102, 0.12)');
+  ctx.fillStyle = haze;
+  ctx.fillRect(0, horizonY - 120, w, 210);
+
+  // 6. Distant street / city light bokeh dots low below the horizon
+  for (let i = 0; i < 85; i++) {
+    const lx = hash2(i, 1, 983) * w;
+    const ly = horizonY + 12 + hash2(i, 2, 991) * (h * 0.24);
+    const rad = 1.8 + hash2(i, 3, 997) * 3.8;
+    const warm = hash2(i, 4, 1009) > 0.22;
+    const gLight = ctx.createRadialGradient(lx, ly, 0, lx, ly, rad * 3.2);
+    gLight.addColorStop(0, warm ? 'rgba(255, 214, 142, 0.78)' : 'rgba(206, 226, 250, 0.62)');
+    gLight.addColorStop(1, 'rgba(255, 200, 120, 0)');
+    ctx.fillStyle = gLight;
+    ctx.beginPath();
+    ctx.arc(lx, ly, rad * 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = aniso;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Dusk building facade texture with architectural window bays and scattered warm lit apartments/offices.
+ */
+export function createDuskBuildingFacadeTexture(seed = 1, aniso = 4) {
+  const w = 256;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Muted dusk architectural masonry/plaster base
+  const tone = hash2(seed, 1, 1013);
+  const br = Math.round(52 + tone * 28);
+  const bg = Math.round(62 + tone * 30);
+  const bb = Math.round(74 + tone * 30);
+  ctx.fillStyle = `rgb(${br},${bg},${bb})`;
+  ctx.fillRect(0, 0, w, h);
+
+  // Horizontal floor slab bands
+  const floors = 6;
+  const cols = 6;
+  const rowH = h / floors;
+  const colW = w / cols;
+  ctx.fillStyle = 'rgba(24, 32, 42, 0.35)';
+  for (let f = 0; f < floors; f++) {
+    ctx.fillRect(0, f * rowH, w, 4);
+  }
+
+  // Windows (mostly dark cool dusk reflections, some softly lit warm interior rooms)
+  for (let f = 0; f < floors; f++) {
+    for (let col = 0; col < cols; col++) {
+      const wx = col * colW + 7;
+      const wy = f * rowH + 9;
+      const ww = colW - 14;
+      const wh = rowH - 16;
+      const rnd = hash2(seed * 23 + col, f * 19 + seed, 1021);
+      if (rnd > 0.72) {
+        const g = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+        if (rnd > 0.84) {
+          g.addColorStop(0, '#ffe3b0');
+          g.addColorStop(1, '#d6a468');
+        } else {
+          g.addColorStop(0, '#e8cfa4');
+          g.addColorStop(1, '#a98a62');
+        }
+        ctx.fillStyle = g;
+      } else {
+        ctx.fillStyle = rnd > 0.35 ? '#263343' : '#1e2936';
+      }
+      ctx.fillRect(wx, wy, ww, wh);
+      ctx.strokeStyle = 'rgba(18, 24, 32, 0.55)';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(wx, wy, ww, wh);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = aniso;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.needsUpdate = true;
   return tex;
 }
