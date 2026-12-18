@@ -52,7 +52,7 @@ const {
   ceilingGroup,
   diffuserMat,
   ceilingGlowMat,
-} = buildRoom(scene, maxAnisotropy);
+} = buildRoom(scene, maxAnisotropy, () => { redraw = true; });
 
 // --- 2. Realistic Office Furniture & Props ---
 const { shadowTight } = buildFurniture(
@@ -191,21 +191,21 @@ const shoeMat = new THREE.MeshPhysicalMaterial({
 const skinMat = new THREE.MeshPhysicalMaterial({
   map: skinMaps.map,
   bumpMap: skinMaps.bumpMap,
-  bumpScale: 0.0022,
+  bumpScale: 0.0020,
   roughnessMap: skinMaps.roughnessMap,
   roughness: 1.0,
   metalness: 0.0,
-  sheen: 0.16,
-  sheenRoughness: 0.72,
-  sheenColor: new THREE.Color(0xf2d4c4),
-  envMapIntensity: 0.55,
+  sheen: 0.08,
+  sheenRoughness: 0.80,
+  sheenColor: new THREE.Color(0xdcb89e),
+  envMapIntensity: 0.32,
 });
 
 const nailMat = new THREE.MeshPhysicalMaterial({
-  color: 0xe4cac0,
-  roughness: 0.36,
-  clearcoat: 0.45,
-  clearcoatRoughness: 0.22,
+  color: 0xd4b29c,
+  roughness: 0.38,
+  clearcoat: 0.42,
+  clearcoatRoughness: 0.24,
 });
 
 // Torso with photo-mapped navy polo (preserves chest MW crest, placket, buttons & fabric folds)
@@ -920,11 +920,11 @@ loader.load('assets/portrait-face.glb', ({ scene: faceScene }) => {
 });
 
 // --- 5. Warm Interior Meeting Room Lighting + Cool Dusk Window Fill ---
-const hemiLight = new THREE.HemisphereLight(0xfff4e2, 0xcabca8, 0.78);
+const hemiLight = new THREE.HemisphereLight(0xfff4e2, 0xcabca8, 0.62);
 scene.add(hemiLight);
 
 // Soft directional interior fill sweeping gently across the furniture toward the blinds & window wall
-const keyLight = new THREE.DirectionalLight(0xffeed4, 1.15);
+const keyLight = new THREE.DirectionalLight(0xffeed4, 1.12);
 keyLight.position.set(1.55, 2.55, 2.55);
 keyLight.target.position.set(-0.75, 1.05, -1.65);
 keyLight.castShadow = true;
@@ -935,44 +935,59 @@ keyLight.shadow.camera.left = -5.2;
 keyLight.shadow.camera.right = 5.2;
 keyLight.shadow.camera.top = 4.6;
 keyLight.shadow.camera.bottom = -4.6;
-keyLight.shadow.bias = -0.00035;
-keyLight.shadow.normalBias = 0.018;
-keyLight.shadow.radius = 4.5;
+keyLight.shadow.bias = -0.00030;
+keyLight.shadow.normalBias = 0.016;
+keyLight.shadow.radius = 3.2;
 scene.add(keyLight);
 scene.add(keyLight.target);
 
-// Pendant-zone interior spot light projecting soft silhouettes of pendants, chairs, table props, plants & seated man
-// onto the grey roller blinds, window frames and transparent window shadow-catcher
-const windowShadowSpot = new THREE.SpotLight(0xffecd2, 7.5, 13.5, Math.PI * 0.40, 0.76, 1.15);
-windowShadowSpot.position.set(-0.65, 2.02, 2.45);
-windowShadowSpot.target.position.set(0.05, 1.68, -3.4);
+// Left-front interior spot light projecting recognizable soft silhouettes of all 3 glass pendants
+// onto the grey roller blinds (and upper furniture onto the window area)
+const windowShadowSpot = new THREE.SpotLight(0xffecd2, 13.5, 14.0, Math.PI * 0.34, 0.52, 1.05);
+windowShadowSpot.position.set(-2.55, 2.04, 2.85);
+windowShadowSpot.target.position.set(0.25, 1.48, -3.4);
 windowShadowSpot.castShadow = true;
 windowShadowSpot.shadow.mapSize.set(2048, 2048);
 windowShadowSpot.shadow.camera.near = 0.5;
-windowShadowSpot.shadow.camera.far = 12.0;
-windowShadowSpot.shadow.bias = -0.00025;
-windowShadowSpot.shadow.normalBias = 0.018;
-windowShadowSpot.shadow.radius = 5.5;
+windowShadowSpot.shadow.camera.far = 12.5;
+windowShadowSpot.shadow.bias = -0.00022;
+windowShadowSpot.shadow.normalBias = 0.015;
+windowShadowSpot.shadow.radius = 2.6;
 scene.add(windowShadowSpot);
 scene.add(windowShadowSpot.target);
 
+// Mid-level aisle spot light projecting recognizable soft silhouettes of the cantilever & shell chair backs
+// (plus table edge & plants) onto the window glazing shadow-catcher & lower blinds
+const chairWindowSpot = new THREE.SpotLight(0xffebd0, 8.0, 13.0, Math.PI * 0.38, 0.60, 1.1);
+chairWindowSpot.position.set(0.25, 0.96, 2.55);
+chairWindowSpot.target.position.set(0.15, 1.15, -3.4);
+chairWindowSpot.castShadow = true;
+chairWindowSpot.shadow.mapSize.set(2048, 2048);
+chairWindowSpot.shadow.camera.near = 0.5;
+chairWindowSpot.shadow.camera.far = 12.0;
+chairWindowSpot.shadow.bias = -0.00022;
+chairWindowSpot.shadow.normalBias = 0.015;
+chairWindowSpot.shadow.radius = 2.8;
+scene.add(chairWindowSpot);
+scene.add(chairWindowSpot.target);
+
 // Warm pendant light pool over the long table & seated man
-const ceilingLight = new THREE.PointLight(0xffebd0, 2.4, 8.0, 1.5);
+const ceilingLight = new THREE.PointLight(0xffebd0, 2.2, 8.0, 1.5);
 ceilingLight.position.set(-1.55, 2.15, 0.65);
 scene.add(ceilingLight);
 
-// Second warm pendant/ceiling fill over the far half of the long table & round table
-const fillLight = new THREE.PointLight(0xffe9cc, 1.85, 8.5, 1.5);
+// Second warm pendant/ceiling fill over the far half of the long table, round table & right alpine poster
+const fillLight = new THREE.PointLight(0xffe9cc, 1.55, 8.5, 1.5);
 fillLight.position.set(1.25, 2.45, -0.55);
 scene.add(fillLight);
 
 // Soft portrait fill so the man's face, hair, beard & navy polo read clearly from all angles
-const portraitFill = new THREE.PointLight(0xfff4e6, 1.15, 4.5, 1.5);
+const portraitFill = new THREE.PointLight(0xfff4e6, 1.12, 4.5, 1.5);
 portraitFill.position.set(-1.35, 1.65, 1.15);
 scene.add(portraitFill);
 
 // Subtle cool dusk skylight entering from the floor-to-ceiling back windows
-const duskWindowLight = new THREE.DirectionalLight(0x88b4e6, 0.58);
+const duskWindowLight = new THREE.DirectionalLight(0x88b4e6, 0.45);
 duskWindowLight.position.set(0.8, 2.1, -4.8);
 duskWindowLight.target.position.set(0.2, 0.6, 1.2);
 scene.add(duskWindowLight);
@@ -999,7 +1014,7 @@ const presets = {
   photo: [vec([1.15, 1.78, 3.16]), vec([-0.62, 1.02, -0.45]), 58],
   quarter: [vec([3.12, 2.28, 2.88]), vec([-0.78, 0.94, -0.32]), 48],
   side: [vec([2.42, 1.72, -2.82]), vec([-1.12, 0.98, 0.55]), 52],
-  rear: [vec([-2.82, 1.82, 2.72]), vec([0.48, 1.04, -1.18]), 52],
+  rear: [vec([-2.95, 1.80, 2.78]), vec([1.15, 1.18, -0.15]), 54],
   person: [vec([-1.18, 1.32, 1.12]), vec([-2.38, 1.15, 0.80]), 34],
   top: [vec([0, 9.8, 0.01]), vec([0, 0.5, 0]), 44],
 };
@@ -1029,6 +1044,7 @@ btnLight.onclick = () => {
   scene.environment = warm ? warmEnv : daylightEnv;
   keyLight.color.setHex(warm ? 0xffeed4 : 0xe4f0ff);
   windowShadowSpot.color.setHex(warm ? 0xffecd2 : 0xe8f2ff);
+  chairWindowSpot.color.setHex(warm ? 0xffebd0 : 0xe8f2ff);
   hemiLight.color.setHex(warm ? 0xfff4e2 : 0xe4f0ff);
   hemiLight.groundColor.setHex(warm ? 0xcabca8 : 0xc2ccd8);
   ceilingLight.color.setHex(warm ? 0xffebd0 : 0xeef6ff);

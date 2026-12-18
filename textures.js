@@ -706,10 +706,10 @@ export function createSkinMaps(aniso = 8) {
       const warmVar = fbmTileable(u, v, 8, 3, 1607);
       const pore = hash2(x, y, 1609);
 
-      // Fair warm peach-beige skin matching the attached portrait (~#d6b29f)
-      const r = 214 + (blotch - 0.5) * 12 + (warmVar - 0.5) * 7 + (pore - 0.5) * 3.5;
-      const g = 178 + (blotch - 0.5) * 10 + (warmVar - 0.5) * 5 + (pore - 0.5) * 3;
-      const b = 160 + (blotch - 0.5) * 9 + (warmVar - 0.5) * 4 + (pore - 0.5) * 2.5;
+      // Warm light-olive skin matching assets/portrait.jpg & portrait-face.glb (~#caa386)
+      const r = 202 + (blotch - 0.5) * 11 + (warmVar - 0.5) * 6 + (pore - 0.5) * 3.2;
+      const g = 163 + (blotch - 0.5) * 9 + (warmVar - 0.5) * 5 + (pore - 0.5) * 2.8;
+      const b = 134 + (blotch - 0.5) * 8 + (warmVar - 0.5) * 4 + (pore - 0.5) * 2.4;
 
       const idx = (y * size + x) * 4;
       colImg.data[idx] = Math.min(255, Math.max(0, r));
@@ -718,13 +718,13 @@ export function createSkinMaps(aniso = 8) {
       colImg.data[idx + 3] = 255;
 
       // Subtle dermal micro-pores & fine skin grain
-      const bVal = 128 + (pore - 0.5) * 42 + (warmVar - 0.5) * 22;
+      const bVal = 128 + (pore - 0.5) * 38 + (warmVar - 0.5) * 20;
       bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bVal));
       bmpImg.data[idx + 3] = 255;
 
-      // Natural skin roughness (0.48 - 0.60)
-      const rVal = 136 + (blotch - 0.5) * 24 + (pore - 0.5) * 12;
-      rghImg.data[idx] = rghImg.data[idx + 1] = rghImg.data[idx + 2] = Math.min(255, Math.max(96, rVal));
+      // Natural matte skin roughness (~0.68 - 0.77) matching portraitFaceMesh (0.72)
+      const rVal = 184 + (blotch - 0.5) * 22 + (pore - 0.5) * 10;
+      rghImg.data[idx] = rghImg.data[idx + 1] = rghImg.data[idx + 2] = Math.min(255, Math.max(150, rVal));
       rghImg.data[idx + 3] = 255;
     }
   }
@@ -1573,77 +1573,388 @@ export function createLightOakMaps(aniso = 8) {
 }
 
 /**
- * Large abstract charcoal/white/grey textured artwork for the right accent wall.
+ * Crisp photographic-style alpine mountain range panorama with snow-capped peaks,
+ * layered ridges, atmospheric haze, blue sky with soft clouds, and the official
+ * SELISE logo composited cleanly in the top-right corner.
  */
-export function createAbstractWallArtTexture(aniso = 8) {
-  const w = 1024;
-  const h = 640;
+export function createAbstractWallArtTexture(aniso = 8, onUpdate = null) {
+  // Exact 2.156 aspect ratio matching artW = 5.35, artH = 2.48 so the poster & logo never stretch
+  const w = 2048;
+  const h = 950;
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
+  const rng = mulberry32(48271);
 
-  // Deep charcoal-slate background matching the photo's right accent wall
-  const bg = ctx.createLinearGradient(0, 0, w, h);
-  bg.addColorStop(0, '#272c33');
-  bg.addColorStop(0.5, '#343b44');
-  bg.addColorStop(1, '#23272e');
-  ctx.fillStyle = bg;
+  // 1. Crisp alpine blue sky with soft luminous horizon haze
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.68);
+  skyGrad.addColorStop(0.0, '#4d86c2');
+  skyGrad.addColorStop(0.28, '#78add9');
+  skyGrad.addColorStop(0.58, '#b2d2ea');
+  skyGrad.addColorStop(0.84, '#dceaf5');
+  skyGrad.addColorStop(1.0, '#eef5fa');
+  ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Sweeping misty grey & slate mountain/cloud strata
-  const bands = [
-    { y0: 420, amp: 135, col: 'rgba(92,102,115,0.45)' },
-    { y0: 360, amp: 165, col: 'rgba(136,144,154,0.38)' },
-    { y0: 470, amp: 120, col: 'rgba(218,222,228,0.42)' },
-    { y0: 530, amp: 95, col: 'rgba(242,243,245,0.52)' },
-  ];
-  bands.forEach((b, bi) => {
-    ctx.fillStyle = b.col;
+  // Soft sunlit sky brightness in the upper-right so the brand-blue SELISE logo reads crisply
+  const logoSkyGlow = ctx.createRadialGradient(w * 0.88, h * 0.14, 24, w * 0.88, h * 0.14, w * 0.28);
+  logoSkyGlow.addColorStop(0.0, 'rgba(244, 249, 253, 0.82)');
+  logoSkyGlow.addColorStop(0.55, 'rgba(226, 239, 250, 0.42)');
+  logoSkyGlow.addColorStop(1.0, 'rgba(210, 230, 246, 0.0)');
+  ctx.fillStyle = logoSkyGlow;
+  ctx.fillRect(0, 0, w, h * 0.55);
+
+  // 2. Soft sunlit alpine clouds (high wispy cirrus + layered cumulus puffs)
+  const drawCloudBank = (cx, cy, rx, ry, puffCount, alpha) => {
+    for (let i = 0; i < puffCount; i++) {
+      const t = i / Math.max(1, puffCount - 1) - 0.5;
+      const px = cx + t * rx * 1.65 + (rng() - 0.5) * rx * 0.35;
+      const py = cy + Math.abs(t) * ry * 0.38 + (rng() - 0.5) * ry * 0.35;
+      const pr = ry * (0.55 + (1 - Math.abs(t) * 1.1) * 0.65) * (0.8 + rng() * 0.4);
+      // Soft cool underside
+      const underG = ctx.createRadialGradient(px, py + pr * 0.22, pr * 0.1, px, py + pr * 0.22, pr * 1.15);
+      underG.addColorStop(0, `rgba(182, 204, 224, ${(alpha * 0.52).toFixed(3)})`);
+      underG.addColorStop(1, 'rgba(182, 204, 224, 0)');
+      ctx.fillStyle = underG;
+      ctx.beginPath();
+      ctx.ellipse(px, py + pr * 0.22, pr * 1.55, pr * 0.72, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Bright sunlit top
+      const topG = ctx.createRadialGradient(px - pr * 0.18, py - pr * 0.18, pr * 0.08, px, py, pr);
+      topG.addColorStop(0, `rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+      topG.addColorStop(0.55, `rgba(246, 250, 254, ${(alpha * 0.65).toFixed(3)})`);
+      topG.addColorStop(1, 'rgba(240, 247, 252, 0)');
+      ctx.fillStyle = topG;
+      ctx.beginPath();
+      ctx.ellipse(px, py, pr * 1.45, pr * 0.68, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+  drawCloudBank(w * 0.16, h * 0.17, 220, 44, 11, 0.56);
+  drawCloudBank(w * 0.42, h * 0.12, 260, 40, 12, 0.48);
+  drawCloudBank(w * 0.63, h * 0.21, 210, 36, 10, 0.52);
+  drawCloudBank(w * 0.85, h * 0.24, 190, 30, 8, 0.40);
+
+  // Subtle high wispy cirrus streaks
+  for (let i = 0; i < 14; i++) {
+    const x0 = rng() * w * 0.82;
+    const y0 = 35 + rng() * (h * 0.24);
+    const len = 180 + rng() * 340;
+    const g = ctx.createLinearGradient(x0, y0, x0 + len, y0 - 12);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.22)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.strokeStyle = g;
+    ctx.lineWidth = 4 + rng() * 10;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.quadraticCurveTo(x0 + len * 0.5, y0 - 16 + rng() * 12, x0 + len, y0 - 6);
+    ctx.stroke();
+  }
+
+  // Helper: ridged alpine noise profile
+  const ridgeNoise1D = (u, seed) => {
+    let val = 0;
+    let amp = 0.55;
+    let freq = 7;
+    for (let o = 0; o < 5; o++) {
+      const n = valueNoise2D(u * freq, 0.37, freq * 2, 4, seed + o * 131);
+      const ridged = 1 - Math.abs(n * 2 - 1);
+      val += ridged * ridged * amp;
+      amp *= 0.52;
+      freq *= 2.05;
+    }
+    return val;
+  };
+
+  // Helper: renders a faceted snow-capped alpine mountain range with sunlit left slopes & shadowed right rock faces
+  const drawAlpineRange = ({
+    peaks,
+    baseY,
+    noiseAmp,
+    seed,
+    rockShadowTop,
+    rockShadowBot,
+    sunSnowTop,
+    sunSnowBot,
+    shadowSnowCol,
+    snowLineRatio,
+    hazeColor,
+    hazeAlpha,
+  }) => {
+    const step = 4;
+    const pts = [];
+    for (let x = 0; x <= w; x += step) {
+      const u = x / w;
+      let peakLift = 0;
+      for (const p of peaks) {
+        const dx = (u - p.x) / p.w;
+        const dist = Math.abs(dx);
+        if (dist < 1.35) {
+          // Sharp pyramidal alpine peak with natural concave lower slopes
+          const falloff = Math.max(0, 1 - dist / 1.35);
+          const shaped = Math.pow(falloff, p.sharp || 1.45);
+          peakLift = Math.max(peakLift, shaped * p.h);
+        }
+      }
+      const crag = (ridgeNoise1D(u, seed) - 0.45) * noiseAmp * (0.35 + peakLift / 380);
+      const y = baseY - peakLift - crag;
+      pts.push({ x, y });
+    }
+
+    // 1) Base shadowed rock/glacier silhouette
+    const rockGrad = ctx.createLinearGradient(0, baseY - 400, 0, baseY + 140);
+    rockGrad.addColorStop(0, rockShadowTop);
+    rockGrad.addColorStop(1, rockShadowBot);
+    ctx.fillStyle = rockGrad;
     ctx.beginPath();
     ctx.moveTo(0, h);
-    for (let x = 0; x <= w; x += 16) {
-      const t = x / w;
-      const ridge =
-        Math.sin(t * Math.PI * (2.2 + bi * 0.5) + bi * 1.4) * b.amp * 0.65 +
-        Math.cos(t * Math.PI * (5.1 - bi * 0.4) + bi) * b.amp * 0.35;
-      ctx.lineTo(x, b.y0 - Math.abs(ridge));
+    for (const pt of pts) ctx.lineTo(pt.x, pt.y);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Clip to mountain silhouette for crisp sunlit facets, snowfields & rock striations
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (const pt of pts) ctx.lineTo(pt.x, pt.y);
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.clip();
+
+    // 2) Sunlit left-facing snow & alpine rock facets for each peak
+    for (let pi = 0; pi < peaks.length; pi++) {
+      const p = peaks[pi];
+      const px = p.x * w;
+      const py = baseY - p.h;
+      const halfW = p.w * w;
+
+      // Primary sunlit left slope polygon (sun from upper-left)
+      const sunGrad = ctx.createLinearGradient(px - halfW * 0.7, py, px + halfW * 0.25, py + p.h * 1.05);
+      sunGrad.addColorStop(0.0, sunSnowTop);
+      sunGrad.addColorStop(snowLineRatio, sunSnowBot);
+      sunGrad.addColorStop(Math.min(1, snowLineRatio + 0.22), 'rgba(130, 158, 184, 0.25)');
+      sunGrad.addColorStop(1.0, 'rgba(92, 118, 146, 0.0)');
+      ctx.fillStyle = sunGrad;
+
+      ctx.beginPath();
+      ctx.moveTo(px, py - 18);
+      // Center arête ridge descending slightly right-of-center with natural crags
+      const ridgeSteps = 10;
+      for (let s = 1; s <= ridgeSteps; s++) {
+        const f = s / ridgeSteps;
+        const rx = px + f * halfW * (0.14 + (hash2(pi, s, seed) - 0.45) * 0.14);
+        const ry = py + f * p.h * 1.15;
+        ctx.lineTo(rx, ry);
+      }
+      ctx.lineTo(px - halfW * 1.18, baseY + 80);
+      ctx.lineTo(px - halfW * 0.65, py + p.h * 0.35);
+      ctx.closePath();
+      ctx.fill();
+
+      // Secondary cool snow-dusted apron on the shadowed right face (glacier snowfields & couloirs)
+      const shSnowGrad = ctx.createLinearGradient(px, py, px + halfW * 0.85, py + p.h * 0.85);
+      shSnowGrad.addColorStop(0.0, shadowSnowCol);
+      shSnowGrad.addColorStop(0.55, 'rgba(168, 194, 218, 0.34)');
+      shSnowGrad.addColorStop(1.0, 'rgba(120, 148, 176, 0.0)');
+      ctx.fillStyle = shSnowGrad;
+      ctx.beginPath();
+      ctx.moveTo(px + 2, py - 8);
+      ctx.lineTo(px + halfW * 0.58, py + p.h * 0.52);
+      ctx.lineTo(px + halfW * 0.22, py + p.h * 0.68);
+      ctx.lineTo(px + halfW * 0.08, py + p.h * 0.36);
+      ctx.closePath();
+      ctx.fill();
+
+      // Crisp dark rock crag ribs & snow couloir streaks down the mountain face
+      for (let k = 0; k < 7; k++) {
+        const side = k % 2 === 0 ? -1 : 1;
+        const startF = 0.08 + hash2(pi * 13 + k, 1, seed) * 0.42;
+        const sx = px + side * startF * halfW * 0.45;
+        const sy = py + startF * p.h * 0.62;
+        const ex = sx + side * (halfW * (0.14 + hash2(pi * 13 + k, 2, seed) * 0.22));
+        const ey = sy + p.h * (0.28 + hash2(pi * 13 + k, 3, seed) * 0.34);
+        ctx.strokeStyle = side < 0 ? 'rgba(72, 95, 120, 0.26)' : 'rgba(225, 238, 248, 0.28)';
+        ctx.lineWidth = 2.5 + hash2(pi * 13 + k, 4, seed) * 5.5;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo((sx + ex) * 0.5 + (side * 8), (sy + ey) * 0.5);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      }
+    }
+
+    // 3) Crisp snow-ridge rim highlight along the sunlit ascending crest
+    ctx.strokeStyle = 'rgba(252, 254, 255, 0.72)';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    for (let i = 1; i < pts.length; i++) {
+      if (pts[i].y < pts[i - 1].y) {
+        ctx.moveTo(pts[i - 1].x, pts[i - 1].y + 1);
+        ctx.lineTo(pts[i].x, pts[i].y + 1);
+      }
+    }
+    ctx.stroke();
+
+    // 4) Atmospheric valley haze rising from the base of this range
+    const hazeGrad = ctx.createLinearGradient(0, baseY - 120, 0, baseY + 120);
+    hazeGrad.addColorStop(0.0, `rgba(${hazeColor}, 0.0)`);
+    hazeGrad.addColorStop(0.55, `rgba(${hazeColor}, ${hazeAlpha})`);
+    hazeGrad.addColorStop(1.0, `rgba(${hazeColor}, ${Math.min(0.85, hazeAlpha * 1.45)})`);
+    ctx.fillStyle = hazeGrad;
+    ctx.fillRect(0, baseY - 130, w, h - (baseY - 130));
+
+    ctx.restore();
+  };
+
+  // Layer 1: Distant high alpine snow massif (left-to-center majestic peaks, lower on far right for logo sky)
+  drawAlpineRange({
+    peaks: [
+      { x: 0.06, w: 0.13, h: 250, sharp: 1.45 },
+      { x: 0.19, w: 0.15, h: 355, sharp: 1.55 },
+      { x: 0.34, w: 0.14, h: 325, sharp: 1.48 },
+      { x: 0.49, w: 0.17, h: 395, sharp: 1.60 },
+      { x: 0.64, w: 0.14, h: 315, sharp: 1.52 },
+      { x: 0.77, w: 0.13, h: 235, sharp: 1.42 },
+      { x: 0.91, w: 0.14, h: 175, sharp: 1.35 },
+    ],
+    baseY: h * 0.62,
+    noiseAmp: 36,
+    seed: 9101,
+    rockShadowTop: '#6b88aa',
+    rockShadowBot: '#a5bed6',
+    sunSnowTop: '#fcfdff',
+    sunSnowBot: '#e5eff8',
+    shadowSnowCol: 'rgba(218, 232, 244, 0.72)',
+    snowLineRatio: 0.68,
+    hazeColor: '220, 234, 246',
+    hazeAlpha: 0.52,
+  });
+
+  // Layer 2: Mid-far dramatic alpine granite & snow range
+  drawAlpineRange({
+    peaks: [
+      { x: 0.02, w: 0.14, h: 265, sharp: 1.40 },
+      { x: 0.14, w: 0.14, h: 285, sharp: 1.52 },
+      { x: 0.28, w: 0.15, h: 345, sharp: 1.62 },
+      { x: 0.43, w: 0.13, h: 255, sharp: 1.44 },
+      { x: 0.57, w: 0.16, h: 335, sharp: 1.56 },
+      { x: 0.72, w: 0.15, h: 275, sharp: 1.48 },
+      { x: 0.87, w: 0.14, h: 215, sharp: 1.38 },
+      { x: 0.98, w: 0.12, h: 195, sharp: 1.35 },
+    ],
+    baseY: h * 0.75,
+    noiseAmp: 44,
+    seed: 9203,
+    rockShadowTop: '#415a74',
+    rockShadowBot: '#738da8',
+    sunSnowTop: '#f9fbfe',
+    sunSnowBot: '#d9e7f3',
+    shadowSnowCol: 'rgba(196, 215, 233, 0.65)',
+    snowLineRatio: 0.56,
+    hazeColor: '204, 222, 238',
+    hazeAlpha: 0.44,
+  });
+
+  // Layer 3: Midground dark alpine slate ridges with soft valley mist
+  drawAlpineRange({
+    peaks: [
+      { x: 0.08, w: 0.18, h: 225, sharp: 1.28 },
+      { x: 0.24, w: 0.16, h: 195, sharp: 1.32 },
+      { x: 0.46, w: 0.20, h: 165, sharp: 1.22 },
+      { x: 0.68, w: 0.19, h: 210, sharp: 1.30 },
+      { x: 0.88, w: 0.20, h: 245, sharp: 1.26 },
+    ],
+    baseY: h * 0.89,
+    noiseAmp: 34,
+    seed: 9307,
+    rockShadowTop: '#2c4254',
+    rockShadowBot: '#466075',
+    sunSnowTop: '#dfe9f2',
+    sunSnowBot: '#89a3ba',
+    shadowSnowCol: 'rgba(150, 174, 196, 0.35)',
+    snowLineRatio: 0.32,
+    hazeColor: '188, 210, 228',
+    hazeAlpha: 0.34,
+  });
+
+  // Layer 4: Foreground dark alpine conifer slopes framing the misty valley
+  const drawForestRidge = (baseY, leftLift, rightLift, colTop, colBot, seed) => {
+    const fgGrad = ctx.createLinearGradient(0, baseY - Math.max(leftLift, rightLift), 0, h);
+    fgGrad.addColorStop(0, colTop);
+    fgGrad.addColorStop(1, colBot);
+    ctx.fillStyle = fgGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let x = 0; x <= w; x += 6) {
+      const u = x / w;
+      const bowl = Math.pow(Math.abs(u - 0.48) * 1.9, 1.45);
+      const sideH = u < 0.48 ? leftLift : rightLift;
+      const undul = (ridgeNoise1D(u, seed) - 0.45) * 26;
+      const treeTip = (hash2(x, 3, seed) - 0.5) * 14;
+      const y = baseY - bowl * sideH - undul + treeTip;
+      ctx.lineTo(x, y);
     }
     ctx.lineTo(w, h);
     ctx.closePath();
     ctx.fill();
-  });
+  };
+  drawForestRidge(h * 0.93, 165, 185, '#253c42', '#17272c', 9411);
+  drawForestRidge(h * 0.98, 115, 130, '#192c30', '#101d20', 9521);
 
-  // Bold white/silver plaster palette-knife diagonal strokes (matching photo's bright abstract streaks)
-  for (let i = 0; i < 42; i++) {
-    const x0 = hash2(i, 1, 701) * w;
-    const y0 = 140 + hash2(i, 2, 702) * (h - 160);
-    const len = 80 + hash2(i, 3, 703) * 260;
-    const ang = -0.35 + (hash2(i, 4, 704) - 0.5) * 0.55;
-    const bright = hash2(i, 5, 705);
-    const alpha = 0.14 + bright * 0.32;
-    const lum = Math.round(180 + bright * 72);
-    ctx.strokeStyle = `rgba(${lum},${lum + 2},${lum + 4},${alpha.toFixed(2)})`;
-    ctx.lineWidth = 6 + hash2(i, 6, 706) * 28;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
-    ctx.lineTo(x0 + Math.cos(ang) * len, y0 + Math.sin(ang) * len);
-    ctx.stroke();
-  }
-
-  // Subtle canvas weave & plaster grit
-  for (let i = 0; i < 3200; i++) {
-    const x = hash2(i, 7, 707) * w;
-    const y = hash2(i, 8, 708) * h;
-    ctx.fillStyle = hash2(i, 9, 709) > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(15,18,22,0.08)';
-    ctx.fillRect(x, y, 2, 2);
+  // Subtle fine gallery print grain
+  for (let i = 0; i < 4200; i++) {
+    const gx = hash2(i, 7, 707) * w;
+    const gy = hash2(i, 8, 708) * h;
+    ctx.fillStyle = hash2(i, 9, 709) > 0.5 ? 'rgba(255,255,255,0.032)' : 'rgba(12,18,26,0.032)';
+    ctx.fillRect(gx, gy, 2, 2);
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = aniso;
   tex.needsUpdate = true;
+
+  // 5. Composite the official SELISE brand-blue logo cleanly into the top-right corner
+  const logoImg = new Image();
+  logoImg.onload = () => {
+    const logoW = Math.round(w * 0.138); // ~13.8% of poster width (within 12-15% spec)
+    const aspect = logoImg.naturalHeight / Math.max(1, logoImg.naturalWidth);
+    const logoH = Math.round(logoW * aspect);
+    const padX = Math.round(w * 0.032);
+    const padY = Math.round(h * 0.052);
+    const lx = w - padX - logoW;
+    const ly = padY;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    // Very subtle soft sky-mist halo behind the logo so the blue mark pops cleanly on the sky
+    const halo = ctx.createRadialGradient(
+      lx + logoW * 0.5,
+      ly + logoH * 0.5,
+      logoH * 0.25,
+      lx + logoW * 0.5,
+      ly + logoH * 0.5,
+      logoW * 0.72
+    );
+    halo.addColorStop(0.0, 'rgba(246, 251, 255, 0.52)');
+    halo.addColorStop(0.65, 'rgba(240, 248, 254, 0.22)');
+    halo.addColorStop(1.0, 'rgba(240, 248, 254, 0.0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(lx - 48, ly - 32, logoW + 96, logoH + 64);
+
+    ctx.drawImage(logoImg, lx, ly, logoW, logoH);
+    ctx.restore();
+
+    tex.needsUpdate = true;
+    if (typeof onUpdate === 'function') onUpdate();
+  };
+  logoImg.src = 'assets/selise_logo_blue.png';
+
   return tex;
 }
 

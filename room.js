@@ -101,6 +101,7 @@ function buildPendantLamp(cordLength, glowMat, metalMat) {
   });
   const glassShade = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.27, 24, 1, true), glassMat);
   glassShade.position.y = fixtureY - 0.19;
+  glassShade.castShadow = true;
   g.add(glassShade);
 
   return g;
@@ -246,7 +247,7 @@ function buildDuskBuilding(x, z, bw, bd, roofY, facadeTex, roofColor = 0x2d3744,
   return g;
 }
 
-export function buildRoom(scene, maxAnisotropy = 8) {
+export function buildRoom(scene, maxAnisotropy = 8, onUpdate = null) {
   const { w, d, h } = ROOM_DIMS;
   const hw = w / 2;
   const hd = d / 2;
@@ -259,7 +260,7 @@ export function buildRoom(scene, maxAnisotropy = 8) {
   const floorMaps = createMeetingFloorTileMaps(maxAnisotropy);
   const ceilingMaps = createCeilingTileMaps(maxAnisotropy);
   const walnutMaps = createWoodMaps('door', maxAnisotropy);
-  const artTex = createAbstractWallArtTexture(maxAnisotropy);
+  const artTex = createAbstractWallArtTexture(maxAnisotropy, onUpdate);
   const duskTex = createDuskExteriorTexture(maxAnisotropy);
   const aoTex = createLinearAOTexture(0.24);
 
@@ -433,8 +434,9 @@ export function buildRoom(scene, maxAnisotropy = 8) {
 
   const artMat = new THREE.MeshStandardMaterial({
     map: artTex,
-    roughness: 0.72,
-    metalness: 0.04,
+    roughness: 0.68,
+    metalness: 0.03,
+    envMapIntensity: 0.65,
   });
   const artCanvas = new THREE.Mesh(new THREE.PlaneGeometry(artW, artH), artMat);
   artCanvas.position.set(hw - 0.036, 1.50, -0.05);
@@ -512,10 +514,10 @@ export function buildRoom(scene, maxAnisotropy = 8) {
   winGroup.add(winGlass);
 
   // Transparent shadow-catching veil on the interior face of the window glazing
-  // Projects soft interior object shadows onto the window area while keeping the glass clear & non-reflective
+  // Projects soft interior object silhouettes (lamps, chairs, table, plants) onto the window area while keeping glass clear & non-reflective
   const winShadowCatcherMat = new THREE.ShadowMaterial({
-    color: 0x0b1018,
-    opacity: 0.24,
+    color: 0x0a0f18,
+    opacity: 0.42,
     transparent: true,
     depthWrite: false,
   });
