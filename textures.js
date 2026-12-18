@@ -536,10 +536,10 @@ export function createPoloFabricMaps(aniso = 8) {
       const delta = (softMottle - 0.5) * 12 + (cell ? 5 : -4) + (fiber - 0.5) * 4;
       const idx = (y * size + x) * 4;
 
-      // Exact slate-navy from reference photo (#32374d)
-      colImg.data[idx] = Math.min(255, Math.max(0, 49 + delta * 0.9));
-      colImg.data[idx + 1] = Math.min(255, Math.max(0, 54 + delta * 0.95));
-      colImg.data[idx + 2] = Math.min(255, Math.max(0, 77 + delta * 1.1));
+      // Exact slate-navy matched to assets/polo.jpg mean RGB (~[59, 60, 78])
+      colImg.data[idx] = Math.min(255, Math.max(0, 59 + delta * 0.85));
+      colImg.data[idx + 1] = Math.min(255, Math.max(0, 60 + delta * 0.9));
+      colImg.data[idx + 2] = Math.min(255, Math.max(0, 78 + delta * 1.05));
       colImg.data[idx + 3] = 255;
 
       const bVal = 112 + cell * 48 + (softMottle - 0.5) * 28 + (fiber - 0.5) * 22;
@@ -760,24 +760,25 @@ export function createHairMaps(aniso = 8) {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      // Fine directional hair strands with gentle natural clumping
-      const strand = fbmTileable(u, v * 0.22, 48, 3, 1721);
-      const fineStrand = fbmTileable(u, v * 0.12, 96, 2, 1747);
-      const clump = fbmTileable(u, v * 0.45, 10, 3, 1723);
+      // Directional flowing hair strands with soft natural clumping & sheen bands
+      const strand = fbmTileable(u, v * 0.18, 56, 3, 1721);
+      const fineStrand = fbmTileable(u, v * 0.10, 112, 2, 1747);
+      const clump = fbmTileable(u, v * 0.42, 12, 3, 1723);
+      const sheenBand = 0.5 + 0.5 * Math.sin(v * Math.PI * 2 + clump * 1.4);
       const fine = hash2(x, y, 1733);
 
-      // Rich dark chestnut-brown matching portrait (#2c1e15 to #4e3829)
-      const t = strand * 0.55 + fineStrand * 0.25 + clump * 0.2;
-      const r = 34 + t * 44 + (fine - 0.5) * 6;
-      const g = 24 + t * 31 + (fine - 0.5) * 4;
-      const b = 18 + t * 22 + (fine - 0.5) * 3;
+      // Rich warm dark-brown matching portrait (#3a261a to #6e4c34 — unmistakably dark brown, not black)
+      const t = strand * 0.56 + fineStrand * 0.24 + clump * 0.12 + sheenBand * 0.08;
+      const r = 42 + t * 68 + (fine - 0.5) * 7;
+      const g = 29 + t * 47 + (fine - 0.5) * 5;
+      const b = 22 + t * 35 + (fine - 0.5) * 4;
       const idx = (y * size + x) * 4;
-      colImg.data[idx] = Math.min(255, Math.max(12, r));
-      colImg.data[idx + 1] = Math.min(255, Math.max(9, g));
-      colImg.data[idx + 2] = Math.min(255, Math.max(7, b));
+      colImg.data[idx] = Math.min(255, Math.max(20, r));
+      colImg.data[idx + 1] = Math.min(255, Math.max(14, g));
+      colImg.data[idx + 2] = Math.min(255, Math.max(11, b));
       colImg.data[idx + 3] = 255;
 
-      const bVal = 36 + strand * 145 + fineStrand * 45 + (clump - 0.5) * 35;
+      const bVal = 20 + strand * 168 + fineStrand * 52 + (clump - 0.5) * 32;
       bmpImg.data[idx] = bmpImg.data[idx + 1] = bmpImg.data[idx + 2] = Math.min(255, Math.max(0, bVal));
       bmpImg.data[idx + 3] = 255;
     }
@@ -787,8 +788,8 @@ export function createHairMaps(aniso = 8) {
   bmpCtx.putImageData(bmpImg, 0, 0);
 
   return {
-    map: finalizeTex(colC, { repeat: [3.5, 3.5], srgb: true, maxAnisotropy: aniso }),
-    bumpMap: finalizeTex(bmpC, { repeat: [3.5, 3.5], srgb: false, maxAnisotropy: aniso }),
+    map: finalizeTex(colC, { repeat: [3.0, 2.5], srgb: true, maxAnisotropy: aniso }),
+    bumpMap: finalizeTex(bmpC, { repeat: [3.0, 2.5], srgb: false, maxAnisotropy: aniso }),
   };
 }
 
@@ -821,187 +822,243 @@ export function createRefinedHeadMaps(headImg, aniso = 8) {
 
   const rng = mulberry32(202612);
 
-  // 1. ELIMINATE THE PALE HAIRLINE BAND & PAINT NATURAL SWEPT DARK-BROWN HAIRLINE
-  // On head-color.jpg, the forehead photo ends around y=0.20*S and the flat pale strip sits at y=0.14..0.21*S.
-  // First softly warm-blend the upper forehead skin so there is no flat pale step.
-  const fhGrad = ctx.createLinearGradient(0, 0.13 * S, 0, 0.25 * S);
-  fhGrad.addColorStop(0.0, 'rgba(46, 33, 24, 0.96)');
-  fhGrad.addColorStop(0.32, 'rgba(62, 45, 34, 0.72)');
-  fhGrad.addColorStop(0.58, 'rgba(196, 158, 138, 0.42)');
-  fhGrad.addColorStop(1.0, 'rgba(218, 182, 162, 0.0)');
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(0.28 * S, 0.12 * S);
-  ctx.lineTo(0.72 * S, 0.12 * S);
-  ctx.lineTo(0.72 * S, 0.26 * S);
-  ctx.lineTo(0.28 * S, 0.26 * S);
-  ctx.closePath();
-  ctx.fillStyle = fhGrad;
-  ctx.fill();
-  ctx.restore();
+  // 1. NATURAL ASYMMETRIC SIDE-PARTED HAIRLINE (HIGH ON VIEWER-LEFT PART, SWEPT TOWARD RIGHT)
+  // First warm-blend the upper forehead skin so there is zero pale band above the forehead
+  const fhSkinGrad = ctx.createLinearGradient(0, 0.14 * S, 0, 0.25 * S);
+  fhSkinGrad.addColorStop(0.0, 'rgba(208, 171, 152, 0.72)');
+  fhSkinGrad.addColorStop(0.55, 'rgba(216, 179, 160, 0.35)');
+  fhSkinGrad.addColorStop(1.0, 'rgba(218, 182, 162, 0.0)');
+  ctx.fillStyle = fhSkinGrad;
+  ctx.fillRect(0.28 * S, 0.14 * S, 0.44 * S, 0.12 * S);
 
-  // Paint organic side-parted hairline hair strands sweeping slightly down toward right temple (matching portrait)
+  // Paint natural feathered dark-brown hairline following the side part (higher at t~0.24, sweeping down toward t~0.95)
   ctx.save();
   ctx.lineCap = 'round';
-  for (let i = 0; i < 420; i++) {
+  for (let i = 0; i < 520; i++) {
     const t = rng();
-    const x = (0.295 + t * 0.41) * S;
-    // Slight natural side-part dip: higher on viewer-left (t~0.28), sweeping slightly lower toward viewer-right
-    const arch = Math.sin(t * Math.PI) * 0.018 * S;
-    const partSweep = (t - 0.25) * 0.022 * S;
-    const yTop = 0.125 * S;
-    const yBot = 0.188 * S + partSweep - arch * 0.35 + (rng() - 0.5) * 0.022 * S;
-    const alpha = 0.35 + rng() * 0.55;
-    const shade = Math.floor(rng() * 24);
-    ctx.strokeStyle = `rgba(${38 + shade}, ${27 + Math.floor(shade * 0.75)}, ${20 + Math.floor(shade * 0.55)}, ${alpha.toFixed(2)})`;
-    ctx.lineWidth = 1.4 + rng() * 2.4;
+    const x = (0.285 + t * 0.43) * S;
+    // Clear side part notch on viewer-left (t ~ 0.22): higher open forehead there, sweeping diagonally right
+    const partLift = Math.exp(-Math.pow((t - 0.22) / 0.14, 2)) * 0.028 * S;
+    const sweepDrop = (t - 0.22) * 0.036 * S;
+    const yTop = 0.105 * S;
+    const yBot = 0.174 * S + sweepDrop - partLift + (rng() - 0.5) * 0.018 * S;
+    const alpha = 0.38 + rng() * 0.54;
+    const shade = Math.floor(rng() * 32);
+    ctx.strokeStyle = `rgba(${50 + shade}, ${36 + Math.floor(shade * 0.74)}, ${27 + Math.floor(shade * 0.56)}, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 1.4 + rng() * 2.5;
     ctx.beginPath();
-    ctx.moveTo(x - (rng() - 0.3) * 8, yTop);
-    ctx.quadraticCurveTo(x + 8, (yTop + yBot) * 0.5, x + 12 + (rng() - 0.5) * 6, yBot);
+    ctx.moveTo(x - (t < 0.22 ? -6 : 8), yTop);
+    ctx.quadraticCurveTo(x + (t < 0.22 ? -5 : 10), (yTop + yBot) * 0.5, x + (t < 0.22 ? -8 : 16), yBot);
     ctx.stroke();
 
-    bCtx.strokeStyle = `rgba(195,195,195,${(alpha * 0.55).toFixed(2)})`;
+    bCtx.strokeStyle = `rgba(198,198,198,${(alpha * 0.55).toFixed(2)})`;
     bCtx.lineWidth = 1.8;
     bCtx.beginPath();
     bCtx.moveTo(x, yTop);
-    bCtx.lineTo(x + 10, yBot);
+    bCtx.lineTo(x + (t < 0.22 ? -6 : 12), yBot);
     bCtx.stroke();
   }
   ctx.restore();
 
-  // 2. NATURAL TEMPLES & TAPERED SIDEBURNS CONNECTING HAIR TO JAW BEARD
+  // 2. NATURAL TEMPLES & TAPERED SIDEBURNS CONNECTING HAIR SEAMLESSLY TO JAW BEARD
+  // Measured on head.glb: left_sideburn cx=[0.20,0.35], right_sideburn cx=[0.65,0.80], cy=[0.24,0.47]
   for (const side of [-1, 1]) {
-    const cx = (0.5 + side * 0.205) * S;
-    // Soft shaded temple-to-sideburn base
-    const sbGrad = ctx.createRadialGradient(cx, 0.34 * S, 8, cx, 0.35 * S, 0.075 * S);
-    sbGrad.addColorStop(0, 'rgba(46, 34, 26, 0.78)');
-    sbGrad.addColorStop(0.55, 'rgba(58, 44, 34, 0.42)');
-    sbGrad.addColorStop(1, 'rgba(58, 44, 34, 0)');
+    const cx = (0.5 + side * 0.228) * S;
+    const sbGrad = ctx.createRadialGradient(cx, 0.355 * S, 10, cx, 0.36 * S, 0.095 * S);
+    sbGrad.addColorStop(0, 'rgba(48, 34, 25, 0.86)');
+    sbGrad.addColorStop(0.55, 'rgba(58, 43, 33, 0.56)');
+    sbGrad.addColorStop(1, 'rgba(58, 43, 33, 0)');
     ctx.fillStyle = sbGrad;
     ctx.beginPath();
-    ctx.ellipse(cx, 0.35 * S, 0.042 * S, 0.115 * S, side * 0.12, 0, Math.PI * 2);
+    ctx.ellipse(cx, 0.36 * S, 0.056 * S, 0.135 * S, side * 0.14, 0, Math.PI * 2);
     ctx.fill();
 
-    // Fine directional sideburn hairs tapering down into the jaw beard
     ctx.save();
     ctx.lineCap = 'round';
-    for (let i = 0; i < 260; i++) {
+    for (let i = 0; i < 420; i++) {
       const fy = rng();
-      const px = cx + (rng() - 0.5) * 0.048 * S - side * fy * 0.014 * S;
-      const py = (0.235 + fy * 0.215) * S;
-      const len = (5 + rng() * 9) * (1 - fy * 0.25);
-      const shade = Math.floor(rng() * 28);
-      ctx.strokeStyle = `rgba(${34 + shade}, ${25 + Math.floor(shade * 0.8)}, ${19 + Math.floor(shade * 0.65)}, ${(0.35 + rng() * 0.45).toFixed(2)})`;
-      ctx.lineWidth = 1.1 + rng() * 1.4;
+      const px = cx + (rng() - 0.5) * 0.068 * S - side * fy * 0.018 * S;
+      const py = (0.22 + fy * 0.255) * S;
+      const len = (5 + rng() * 9) * (1 - fy * 0.2);
+      const shade = Math.floor(rng() * 30);
+      ctx.strokeStyle = `rgba(${38 + shade}, ${28 + Math.floor(shade * 0.78)}, ${21 + Math.floor(shade * 0.62)}, ${(0.42 + rng() * 0.48).toFixed(2)})`;
+      ctx.lineWidth = 1.1 + rng() * 1.5;
       ctx.beginPath();
       ctx.moveTo(px, py);
-      ctx.lineTo(px - side * 2.5, py + len);
+      ctx.lineTo(px - side * 2.8, py + len);
       ctx.stroke();
     }
     ctx.restore();
   }
 
-  // 3. SHORT, DARK, FULL BEARD ALONG JAW, CHIN & MATCHING MOUSTACHE (PORTRAIT-ACCURATE)
-  // Softly darken beard base zone first so skin doesn't look pale/thin through the beard
+  // 3. SHORT, DARK, FULL BEARD ALONG ENTIRE JAWLINE, LOWER CHEEKS, CHIN, UNDER-CHIN & FULL MOUSTACHE
+  // Verified head.glb UVs: left_jaw cx=[0.21,0.43], right_jaw cx=[0.56,0.79], chin cy=[0.47,0.58], under_chin cy=[0.58,0.66]
   ctx.save();
-  // Jawline & chin horseshoe undercoat
   const jawPath = new Path2D();
-  jawPath.moveTo(0.315 * S, 0.375 * S);
-  jawPath.quadraticCurveTo(0.335 * S, 0.495 * S, 0.425 * S, 0.562 * S);
-  jawPath.quadraticCurveTo(0.500 * S, 0.592 * S, 0.575 * S, 0.562 * S);
-  jawPath.quadraticCurveTo(0.665 * S, 0.495 * S, 0.685 * S, 0.375 * S);
-  jawPath.quadraticCurveTo(0.640 * S, 0.435 * S, 0.585 * S, 0.478 * S);
-  jawPath.quadraticCurveTo(0.545 * S, 0.495 * S, 0.500 * S, 0.495 * S);
-  jawPath.quadraticCurveTo(0.455 * S, 0.495 * S, 0.415 * S, 0.478 * S);
-  jawPath.quadraticCurveTo(0.360 * S, 0.435 * S, 0.315 * S, 0.375 * S);
+  jawPath.moveTo(0.245 * S, 0.375 * S);
+  jawPath.quadraticCurveTo(0.255 * S, 0.525 * S, 0.385 * S, 0.618 * S);
+  jawPath.quadraticCurveTo(0.500 * S, 0.655 * S, 0.615 * S, 0.618 * S);
+  jawPath.quadraticCurveTo(0.745 * S, 0.525 * S, 0.755 * S, 0.375 * S);
+  jawPath.quadraticCurveTo(0.685 * S, 0.428 * S, 0.605 * S, 0.468 * S);
+  jawPath.quadraticCurveTo(0.550 * S, 0.488 * S, 0.500 * S, 0.488 * S);
+  jawPath.quadraticCurveTo(0.450 * S, 0.488 * S, 0.395 * S, 0.468 * S);
+  jawPath.quadraticCurveTo(0.315 * S, 0.428 * S, 0.245 * S, 0.375 * S);
   jawPath.closePath();
 
-  ctx.filter = 'blur(10px)';
-  ctx.fillStyle = 'rgba(42, 31, 24, 0.58)';
+  // Rich dark-brown/charcoal base undercoat so the beard reads full & dense (not thin or pale)
+  ctx.filter = 'blur(11px)';
+  ctx.fillStyle = 'rgba(36, 26, 20, 0.76)';
+  ctx.fill(jawPath);
+  ctx.filter = 'blur(4px)';
+  ctx.fillStyle = 'rgba(32, 23, 18, 0.46)';
   ctx.fill(jawPath);
   ctx.filter = 'none';
 
-  // Thousands of crisp short dark beard hairs following natural facial hair growth direction
+  // Subtle lighter skin patches flanking the soul patch just under the lower lip (matching portrait)
+  for (const side of [-1, 1]) {
+    const patchG = ctx.createRadialGradient((0.5 + side * 0.036) * S, 0.494 * S, 2, (0.5 + side * 0.036) * S, 0.494 * S, 0.028 * S);
+    patchG.addColorStop(0, 'rgba(202, 162, 144, 0.48)');
+    patchG.addColorStop(1, 'rgba(202, 162, 144, 0)');
+    ctx.fillStyle = patchG;
+    ctx.beginPath();
+    ctx.ellipse((0.5 + side * 0.036) * S, 0.494 * S, 0.026 * S, 0.015 * S, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 6,200 crisp short dark beard hairs across full jawline, cheeks, chin & under-chin
   ctx.lineCap = 'round';
-  for (let i = 0; i < 3600; i++) {
-    // Sample across beard envelope (jaw cheeks + chin + soul patch)
-    const angle = (rng() - 0.5) * Math.PI * 1.12; // -0.56pi (left jaw) to +0.56pi (right jaw)
+  for (let i = 0; i < 6200; i++) {
+    const angle = (rng() - 0.5) * Math.PI * 1.18;
     const sinA = Math.sin(angle);
     const cosA = Math.cos(angle);
-    const radial = 0.72 + rng() * 0.32;
-    const x = (0.50 + sinA * 0.178 * radial) * S;
-    const y = (0.418 + cosA * 0.148 * radial) * S;
+    const radial = 0.64 + rng() * 0.42;
+    const x = (0.50 + sinA * 0.242 * radial) * S;
+    const y = (0.415 + cosA * 0.205 * radial) * S;
 
-    // Exclude the mouth interior oval (lips stay clean!)
-    const dxMouth = (x - 0.50 * S) / (0.068 * S);
-    const dyMouth = (y - 0.464 * S) / (0.025 * S);
+    // Exclude mouth/lips oval so lips stay clean and natural
+    const dxMouth = (x - 0.50 * S) / (0.064 * S);
+    const dyMouth = (y - 0.464 * S) / (0.022 * S);
     if (dxMouth * dxMouth + dyMouth * dyMouth < 1.0) continue;
 
-    // Keep cheek top line softly feathered
-    const cheekFade = Math.min(1, Math.max(0, (y / S - 0.365) / 0.065));
-    const lowerFade = Math.min(1, Math.max(0, (0.585 - y / S) / 0.045));
+    // Slightly lighter right beside the soul patch under lower lip
+    const dxL = (x - 0.464 * S) / (0.022 * S);
+    const dxR = (x - 0.536 * S) / (0.022 * S);
+    const dyUnder = (y - 0.494 * S) / (0.014 * S);
+    if ((dxL * dxL + dyUnder * dyUnder < 1.0 || dxR * dxR + dyUnder * dyUnder < 1.0) && rng() < 0.62) continue;
+
+    // Natural feathered cheek top line (slopes down toward mouth corners) & clean under-jaw taper
+    const cheekTop = 0.370 + (1 - Math.abs(sinA)) * 0.055;
+    const cheekFade = Math.min(1, Math.max(0, (y / S - cheekTop) / 0.052));
+    const lowerFade = Math.min(1, Math.max(0, (0.648 - y / S) / 0.050));
     const density = cheekFade * lowerFade;
     if (rng() > density) continue;
 
-    const shade = Math.floor(rng() * 34);
-    const alpha = (0.32 + rng() * 0.52) * density;
-    ctx.strokeStyle = `rgba(${28 + shade}, ${21 + Math.floor(shade * 0.78)}, ${16 + Math.floor(shade * 0.62)}, ${alpha.toFixed(2)})`;
-    ctx.lineWidth = 0.9 + rng() * 1.35;
-    const len = 3.2 + rng() * 5.2;
+    const shade = Math.floor(rng() * 32);
+    const alpha = (0.44 + rng() * 0.48) * density;
+    ctx.strokeStyle = `rgba(${26 + shade}, ${19 + Math.floor(shade * 0.78)}, ${15 + Math.floor(shade * 0.62)}, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 1.0 + rng() * 1.45;
+    const len = 3.4 + rng() * 5.2;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineTo(x + sinA * 1.6 + (rng() - 0.5) * 1.6, y + len);
+    ctx.lineTo(x + sinA * 1.8 + (rng() - 0.5) * 1.5, y + len);
     ctx.stroke();
 
-    // Matching stubble bump & matte roughness
-    bCtx.fillStyle = `rgba(215,215,215,${(alpha * 0.45).toFixed(2)})`;
-    bCtx.fillRect(x, y, 2, 3);
-    rCtx.fillStyle = `rgba(218,218,218,${(alpha * 0.4).toFixed(2)})`;
-    rCtx.fillRect(x, y, 3, 4);
+    // Matching directional stubble bump & matte roughness
+    bCtx.strokeStyle = `rgba(228,228,228,${(alpha * 0.58).toFixed(2)})`;
+    bCtx.lineWidth = 1.2;
+    bCtx.beginPath();
+    bCtx.moveTo(x, y);
+    bCtx.lineTo(x + sinA * 1.4, y + len * 0.85);
+    bCtx.stroke();
+    rCtx.fillStyle = `rgba(232,232,232,${(alpha * 0.58).toFixed(2)})`;
+    rCtx.fillRect(x, y, 2.5, 3.5);
   }
 
-  // Matching short dark moustache above upper lip & corners connecting to beard
-  for (let i = 0; i < 650; i++) {
+  // Full, dense dark moustache above upper lip connecting cleanly into the beard at mouth corners
+  const stacheGrad = ctx.createRadialGradient(0.50 * S, 0.440 * S, 8, 0.50 * S, 0.442 * S, 0.095 * S);
+  stacheGrad.addColorStop(0, 'rgba(32, 23, 18, 0.72)');
+  stacheGrad.addColorStop(0.7, 'rgba(36, 26, 20, 0.48)');
+  stacheGrad.addColorStop(1, 'rgba(36, 26, 20, 0)');
+  ctx.fillStyle = stacheGrad;
+  ctx.beginPath();
+  ctx.ellipse(0.50 * S, 0.441 * S, 0.092 * S, 0.021 * S, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  for (let i = 0; i < 950; i++) {
     const t = (rng() - 0.5) * 2; // -1..1
-    const mx = (0.50 + t * 0.088) * S;
-    const archY = 0.436 + Math.abs(t) * 0.017 + (rng() - 0.5) * 0.018;
+    const mx = (0.50 + t * 0.094) * S;
+    const archY = 0.432 + Math.abs(t) * 0.020 + (rng() - 0.5) * 0.017;
     const my = archY * S;
     const shade = Math.floor(rng() * 28);
-    const alpha = 0.42 + rng() * 0.45;
-    ctx.strokeStyle = `rgba(${26 + shade}, ${19 + Math.floor(shade * 0.8)}, ${15 + Math.floor(shade * 0.65)}, ${alpha.toFixed(2)})`;
-    ctx.lineWidth = 1.0 + rng() * 1.2;
+    const alpha = 0.52 + rng() * 0.42;
+    ctx.strokeStyle = `rgba(${24 + shade}, ${18 + Math.floor(shade * 0.78)}, ${14 + Math.floor(shade * 0.62)}, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = 1.05 + rng() * 1.3;
     ctx.beginPath();
     ctx.moveTo(mx, my);
-    ctx.lineTo(mx + t * 3.5, my + 4.2 + rng() * 3.0);
+    ctx.lineTo(mx + t * 3.8, my + 4.4 + rng() * 3.2);
     ctx.stroke();
+
+    bCtx.fillStyle = `rgba(222,222,222,${(alpha * 0.45).toFixed(2)})`;
+    bCtx.fillRect(mx, my, 2, 3);
+    rCtx.fillStyle = `rgba(228,228,228,${(alpha * 0.5).toFixed(2)})`;
+    rCtx.fillRect(mx, my, 3, 4);
   }
   ctx.restore();
 
-  // 4. CLEAN UP LIP OUTLINE RING & SOFTEN EYE CUTOUT EDGES
+  // 4. CALM NATURAL EYEBROWS, CLEAN EYELIDS & RELAXED NEUTRAL LIPS
+  // Natural dark-brown eyebrows matching the portrait (calm, straight-ish, softly tapered)
+  ctx.save();
+  ctx.lineCap = 'round';
+  for (const side of [-1, 1]) {
+    const bx0 = (0.5 + side * 0.036) * S;
+    const bx1 = (0.5 + side * 0.118) * S;
+    for (let i = 0; i < 180; i++) {
+      const t = rng();
+      const x = bx0 + (bx1 - bx0) * t;
+      const arch = Math.sin(t * Math.PI) * 0.006 * S;
+      const y = (0.268 - arch * 0.6 + (rng() - 0.5) * 0.012 * (1 - t * 0.35)) * S;
+      const shade = Math.floor(rng() * 24);
+      ctx.strokeStyle = `rgba(${34 + shade}, ${24 + Math.floor(shade * 0.78)}, ${18 + Math.floor(shade * 0.6)}, ${(0.35 + rng() * 0.45).toFixed(2)})`;
+      ctx.lineWidth = 1.0 + rng() * 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + side * (4 + rng() * 4), y + 0.8 + (rng() - 0.5) * 1.6);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+
   // Soft warm natural lip tone over the bright cutout ring around the mouth
-  const lipGrad = ctx.createRadialGradient(0.50 * S, 0.465 * S, 6, 0.50 * S, 0.465 * S, 0.058 * S);
-  lipGrad.addColorStop(0, 'rgba(182, 118, 108, 0.52)');
-  lipGrad.addColorStop(0.65, 'rgba(168, 108, 98, 0.34)');
-  lipGrad.addColorStop(1, 'rgba(168, 108, 98, 0)');
+  const lipGrad = ctx.createRadialGradient(0.50 * S, 0.465 * S, 6, 0.50 * S, 0.465 * S, 0.056 * S);
+  lipGrad.addColorStop(0, 'rgba(184, 122, 112, 0.58)');
+  lipGrad.addColorStop(0.65, 'rgba(170, 112, 102, 0.36)');
+  lipGrad.addColorStop(1, 'rgba(170, 112, 102, 0)');
   ctx.fillStyle = lipGrad;
   ctx.beginPath();
-  ctx.ellipse(0.50 * S, 0.465 * S, 0.062 * S, 0.021 * S, 0, 0, Math.PI * 2);
+  ctx.ellipse(0.50 * S, 0.465 * S, 0.060 * S, 0.020 * S, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle lip-line crease for natural mouth definition
-  ctx.strokeStyle = 'rgba(105, 58, 52, 0.45)';
-  ctx.lineWidth = 2.4;
+  // Subtle relaxed neutral closed-mouth crease (gentle slight upward corners, calm neutral)
+  ctx.strokeStyle = 'rgba(102, 56, 50, 0.46)';
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
-  ctx.moveTo(0.448 * S, 0.464 * S);
-  ctx.quadraticCurveTo(0.50 * S, 0.471 * S, 0.552 * S, 0.464 * S);
+  ctx.moveTo(0.450 * S, 0.464 * S);
+  ctx.quadraticCurveTo(0.50 * S, 0.468 * S, 0.550 * S, 0.464 * S);
   ctx.stroke();
 
-  // Soft dark lash-line shadow around both eye openings to eliminate the bright beige outline ring
+  // Clean dark upper lash line & soft lower-lid shading around both eye openings
   for (const ex of [0.428, 0.571]) {
-    ctx.strokeStyle = 'rgba(54, 36, 28, 0.55)';
-    ctx.lineWidth = 4.2;
+    // Upper lash line (stronger on top for natural relaxed eyelid framing)
+    ctx.strokeStyle = 'rgba(42, 28, 21, 0.72)';
+    ctx.lineWidth = 5.0;
     ctx.beginPath();
-    ctx.ellipse(ex * S, 0.295 * S, 0.032 * S, 0.010 * S, 0, 0, Math.PI * 2);
+    ctx.ellipse(ex * S, 0.293 * S, 0.033 * S, 0.010 * S, 0, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.stroke();
+    // Soft lower lash border
+    ctx.strokeStyle = 'rgba(84, 58, 48, 0.40)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.ellipse(ex * S, 0.296 * S, 0.032 * S, 0.009 * S, 0, Math.PI * 0.08, Math.PI * 0.92);
     ctx.stroke();
   }
 
@@ -1060,74 +1117,83 @@ export function createEyeTexture(aniso = 8) {
   c.height = h;
   const ctx = c.getContext('2d');
 
-  // Warm natural sclera
-  const scleraGrad = ctx.createRadialGradient(w * 0.5, h * 0.5, 40, w * 0.5, h * 0.5, w * 0.55);
-  scleraGrad.addColorStop(0, '#ded6cc');
-  scleraGrad.addColorStop(0.65, '#cbbeb1');
-  scleraGrad.addColorStop(1, '#a79587');
+  // Warm natural sclera with soft depth at outer/inner corners
+  const scleraGrad = ctx.createRadialGradient(w * 0.5, h * 0.52, 36, w * 0.5, h * 0.52, w * 0.56);
+  scleraGrad.addColorStop(0, '#e3dcd3');
+  scleraGrad.addColorStop(0.62, '#d1c5b8');
+  scleraGrad.addColorStop(1, '#ae998b');
   ctx.fillStyle = scleraGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle upper eyelid ambient shadow
-  const lidShadow = ctx.createLinearGradient(0, 0, 0, h * 0.35);
-  lidShadow.addColorStop(0, 'rgba(60,38,28,0.42)');
-  lidShadow.addColorStop(1, 'rgba(60,38,28,0)');
-  ctx.fillStyle = lidShadow;
-  ctx.fillRect(0, 0, w, h * 0.35);
-
+  // Calm, natural iris proportioned realistically to the almond eye opening (3.02:1 UV aspect),
+  // so the iris renders as a true crisp circle tucked gently under the upper lid shadow
   const cx = w * 0.5;
-  const cy = h * 0.5;
-  const rx = 104;
-  const ry = 114;
+  const cy = h * 0.46;
+  const rx = 58;
+  const ry = 86;
 
-  // Dark limbal ring
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(1, ry / rx);
 
-  const irisGrad = ctx.createRadialGradient(0, 0, 26, 0, 0, rx);
-  irisGrad.addColorStop(0, '#140c07');
-  irisGrad.addColorStop(0.42, '#3d2111');
-  irisGrad.addColorStop(0.76, '#5a321a');
-  irisGrad.addColorStop(0.92, '#2d170b');
-  irisGrad.addColorStop(1, '#190d07');
+  const irisGrad = ctx.createRadialGradient(0, 0, 16, 0, 0, rx);
+  irisGrad.addColorStop(0, '#0e0805');
+  irisGrad.addColorStop(0.40, '#361d0f');
+  irisGrad.addColorStop(0.74, '#5a3219');
+  irisGrad.addColorStop(0.90, '#271409');
+  irisGrad.addColorStop(1, '#140a05');
   ctx.beginPath();
   ctx.arc(0, 0, rx, 0, Math.PI * 2);
   ctx.fillStyle = irisGrad;
   ctx.fill();
 
-  // Radial iris fibers
+  // Subtle radial warm-brown iris fibers
   const rng = mulberry32(404);
-  for (let i = 0; i < 160; i++) {
-    const a = (i / 160) * Math.PI * 2 + (rng() - 0.5) * 0.04;
-    const inner = 34 + rng() * 14;
+  for (let i = 0; i < 140; i++) {
+    const a = (i / 140) * Math.PI * 2 + (rng() - 0.5) * 0.04;
+    const inner = 20 + rng() * 10;
     const outer = rx * (0.72 + rng() * 0.22);
-    ctx.strokeStyle = rng() > 0.5 ? 'rgba(128,76,40,0.34)' : 'rgba(22,10,5,0.42)';
-    ctx.lineWidth = 1.2 + rng() * 1.4;
+    ctx.strokeStyle = rng() > 0.5 ? 'rgba(136,80,44,0.38)' : 'rgba(20,9,4,0.44)';
+    ctx.lineWidth = 1.0 + rng() * 1.1;
     ctx.beginPath();
     ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
     ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
     ctx.stroke();
   }
 
-  // Deep black pupil
+  // Deep black pupil centered for calm forward gaze
   ctx.beginPath();
-  ctx.arc(0, 0, 42, 0, Math.PI * 2);
-  ctx.fillStyle = '#090707';
+  ctx.arc(0, 0, 24, 0, Math.PI * 2);
+  ctx.fillStyle = '#070505';
   ctx.fill();
 
-  // Crisp soft room-light catchlight
+  // Soft crisp studio catchlight
   ctx.beginPath();
-  ctx.ellipse(-20, -24, 13, 10, -0.3, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255,250,240,0.88)';
+  ctx.ellipse(-11, -13, 8, 6.5, -0.3, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,252,245,0.92)';
   ctx.fill();
 
   ctx.beginPath();
-  ctx.arc(16, 18, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255,248,236,0.35)';
+  ctx.arc(10, 11, 2.8, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,248,236,0.38)';
   ctx.fill();
 
   ctx.restore();
+
+  // Natural upper-eyelid ambient shadow over the top of the iris & sclera (eliminates staring look!)
+  const lidShadow = ctx.createLinearGradient(0, 0, 0, h * 0.42);
+  lidShadow.addColorStop(0.0, 'rgba(46, 29, 22, 0.72)');
+  lidShadow.addColorStop(0.45, 'rgba(54, 35, 27, 0.32)');
+  lidShadow.addColorStop(1.0, 'rgba(54, 35, 27, 0.0)');
+  ctx.fillStyle = lidShadow;
+  ctx.fillRect(0, 0, w, h * 0.42);
+
+  // Subtle lower-lid soft shadow
+  const botShadow = ctx.createLinearGradient(0, h * 0.80, 0, h);
+  botShadow.addColorStop(0.0, 'rgba(65, 44, 36, 0.0)');
+  botShadow.addColorStop(1.0, 'rgba(65, 44, 36, 0.30)');
+  ctx.fillStyle = botShadow;
+  ctx.fillRect(0, h * 0.80, w, h * 0.20);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;

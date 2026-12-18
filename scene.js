@@ -156,13 +156,14 @@ const poloSleeveMat = new THREE.MeshPhysicalMaterial({
 const poloCollarMat = new THREE.MeshPhysicalMaterial({
   map: poloMaps.map,
   bumpMap: poloMaps.bumpMap,
-  bumpScale: 0.0045,
+  bumpScale: 0.0042,
   roughnessMap: poloMaps.roughnessMap,
-  color: 0xe6e8f0,
-  roughness: 0.90,
-  sheen: 0.34,
-  sheenRoughness: 0.82,
-  sheenColor: new THREE.Color(0x565f7d),
+  color: 0xffffff,
+  roughness: 0.91,
+  metalness: 0.0,
+  sheen: 0.30,
+  sheenRoughness: 0.85,
+  sheenColor: new THREE.Color(0x525a76),
   envMapIntensity: 0.45,
 });
 
@@ -207,6 +208,7 @@ const nailMat = new THREE.MeshPhysicalMaterial({
 });
 
 // Torso with photo-mapped navy polo (preserves chest MW crest, placket, buttons & fabric folds)
+// Broad, smoothly sloped upper shoulders transition continuously into sleeves with no ball caps
 const torso = sculpt(
   person,
   [
@@ -218,11 +220,12 @@ const torso = sculpt(
     [0, 0.68, 0.007, 0.244, 0.165],
     [0, 0.72, 0.01, 0.238, 0.163],
     [0, 0.8, -0.01, 0.229, 0.157],
-    [0, 0.925, -0.024, 0.244, 0.16],
-    [0, 1.035, -0.028, 0.264, 0.152],
-    [0, 1.102, -0.034, 0.248, 0.136],
-    [0, 1.142, -0.03, 0.172, 0.102],
-    [0, 1.174, -0.028, 0.095, 0.080],
+    [0, 0.925, -0.024, 0.244, 0.158],
+    [0, 1.032, -0.028, 0.268, 0.148],
+    [0, 1.096, -0.032, 0.264, 0.132],
+    [0, 1.132, -0.032, 0.194, 0.104],
+    [0, 1.158, -0.032, 0.098, 0.082],
+    [0, 1.170, -0.034, 0.074, 0.070],
   ],
   poloSleeveMat
 );
@@ -231,16 +234,17 @@ const shirtTexture = texLoader.load('assets/polo.jpg', () => { redraw = true; })
 shirtTexture.colorSpace = THREE.SRGBColorSpace;
 shirtTexture.anisotropy = maxAnisotropy;
 
+// Clamped to pure navy fabric rows (v >= 124) so pale neck skin from polo.jpg never leaks onto the collar base
 const sourceRows = [
   [0.53, 875, 575, 276],
   [0.58, 847, 575, 285],
   [0.65, 733, 570, 274],
   [0.8, 546, 565, 278],
   [0.93, 350, 569, 274],
-  [1.035, 188, 567, 282],
-  [1.105, 103, 569, 259],
-  [1.145, 56, 568, 166],
-  [1.18, 26, 568, 92],
+  [1.035, 198, 567, 278],
+  [1.100, 146, 568, 250],
+  [1.140, 132, 568, 170],
+  [1.175, 124, 568, 96],
 ];
 const posAttr = torso.geometry.attributes.position;
 const uvAttr = torso.geometry.attributes.uv;
@@ -271,55 +275,67 @@ torso.material = new THREE.MeshPhysicalMaterial({
   envMapIntensity: 0.45,
 });
 
-// Seamless Anatomical Neck Bridge (joins head's jaw/neck base cleanly inside the polo collar)
+// Seamless Anatomical Neck seated naturally inside the closed polo collar (no long pale gap)
 sculpt(
   person,
   [
-    [0.002, 1.132, -0.032, 0.078, 0.072],
-    [0.002, 1.168, -0.034, 0.068, 0.066],
-    [0.003, 1.204, -0.038, 0.064, 0.064],
-    [0.004, 1.238, -0.044, 0.063, 0.065],
+    [0.002, 1.116, -0.036, 0.073, 0.069],
+    [0.002, 1.156, -0.036, 0.065, 0.064],
+    [0.003, 1.190, -0.038, 0.063, 0.063],
+    [0.004, 1.224, -0.042, 0.062, 0.062],
   ],
   skinMat,
   36
 );
 
-// 3D Folded Navy Polo Collar (back stand + left/right folded collar lapels) — eliminates any neck/collar seam!
-const backCollarPts = [];
-for (let i = 0; i <= 24; i++) {
-  const a = -0.78 * Math.PI + (i / 24) * (1.56 * Math.PI); // wraps back & sides, opens at front V-placket
-  const rx = 0.088;
-  const rz = 0.082;
+// Closed, Tailored 360-degree Navy Polo Collar (hugs the neck snugly with zero seam or open gap)
+const collarRingPts = [];
+for (let i = 0; i < 32; i++) {
+  const a = (i / 32) * Math.PI * 2;
+  const rx = 0.070;
+  const rz = 0.067;
   const x = Math.sin(a) * rx;
-  const z = -0.031 - Math.cos(a) * rz;
-  const y = 1.174 + Math.cos(a) * 0.011;
-  backCollarPts.push(new THREE.Vector3(x, y, z));
+  const z = -0.036 - Math.cos(a) * rz;
+  // Slightly higher at back of neck, dipping smoothly toward front placket
+  const y = 1.168 + Math.cos(a) * 0.011;
+  collarRingPts.push(new THREE.Vector3(x, y, z));
 }
-const collarCurve = new THREE.CatmullRomCurve3(backCollarPts, false);
+const collarCurve = new THREE.CatmullRomCurve3(collarRingPts, true);
 const collarStand = surface(
   person,
-  new THREE.TubeGeometry(collarCurve, 36, 0.017, 12, false),
+  new THREE.TubeGeometry(collarCurve, 48, 0.0155, 14, true),
   poloCollarMat
 );
-collarStand.scale.set(1, 1.28, 1);
-collarStand.position.y = -0.326; // keep centered after Y scale
+collarStand.scale.set(1, 1.32, 1);
+collarStand.position.y = -0.374;
 
-// Left & right folded polo collar flaps resting naturally on the clavicle
+// Closed navy front collar base / placket throat seal so no hollow interior is ever visible
+sculpt(
+  person,
+  [
+    [0.002, 1.132, 0.022, 0.042, 0.022],
+    [0.002, 1.152, 0.026, 0.034, 0.018],
+    [0.002, 1.166, 0.022, 0.022, 0.014],
+  ],
+  poloCollarMat,
+  24
+);
+
+// Left & right tailored folded polo collar wings resting flush on the upper chest/clavicle
 for (const side of [-1, 1]) {
-  const flapPts = [
-    new THREE.Vector3(side * 0.034, 1.162, 0.046),
-    new THREE.Vector3(side * 0.082, 1.158, 0.034),
-    new THREE.Vector3(side * 0.104, 1.166, -0.008),
-    new THREE.Vector3(side * 0.088, 1.178, -0.062),
-  ];
-  const flapCurve = new THREE.CatmullRomCurve3(flapPts);
-  const flap = surface(
+  sculpt(
     person,
-    new THREE.TubeGeometry(flapCurve, 20, 0.014, 10, false),
-    poloCollarMat
+    [
+      [side * 0.012, 1.158, 0.034, 0.011, 0.014],
+      [side * 0.046, 1.152, 0.036, 0.014, 0.022],
+      [side * 0.084, 1.156, 0.012, 0.013, 0.024],
+      [side * 0.088, 1.168, -0.034, 0.012, 0.020],
+      [side * 0.064, 1.178, -0.082, 0.011, 0.016],
+      [side * 0.014, 1.182, -0.104, 0.010, 0.014],
+    ],
+    poloCollarMat,
+    20
   );
-  flap.scale.set(1, 0.62, 1);
-  flap.position.y = 0.443;
 }
 
 // Limbs, Continuous Sleeves (NO ball-joint shoulder caps, NO dark hem rings), Legs & Realistic Hands
@@ -370,16 +386,17 @@ for (const h of [-1, 1]) {
     skinMat
   );
 
-  // Continuous, anatomically sloped polo sleeve — NO ball-joint shoulder spheres, NO dark hem ring!
+  // Continuous, tangentially blended navy polo sleeve — flows smoothly off the torso shoulder yoke
+  // (flat-sloped top profile with matched polo fabric color: NO ball caps, NO rings, NO seam!)
   sculpt(
     person,
     s([
-      [0.145, 1.112, -0.030, 0.068, 0.098],
-      [0.196, 1.096, -0.028, 0.084, 0.106],
-      [0.244, 1.056, -0.020, 0.086, 0.104],
-      [0.276, 0.988, -0.011, 0.082, 0.089],
-      [0.290, 0.936, -0.002, 0.078, 0.083],
-      [0.293, 0.919, 0.001, 0.075, 0.079],
+      [0.125, 1.118, -0.032, 0.052, 0.082],
+      [0.182, 1.096, -0.030, 0.068, 0.098],
+      [0.232, 1.058, -0.023, 0.076, 0.096],
+      [0.268, 0.996, -0.012, 0.078, 0.086],
+      [0.287, 0.942, -0.003, 0.076, 0.081],
+      [0.292, 0.918, 0.001, 0.073, 0.077],
     ]),
     poloSleeveMat
   );
@@ -458,14 +475,215 @@ const eyeMat = new THREE.MeshPhysicalMaterial({
 const hairMat = new THREE.MeshPhysicalMaterial({
   map: hairMaps.map,
   bumpMap: hairMaps.bumpMap,
-  bumpScale: 0.014,
-  roughness: 0.68,
+  bumpScale: 0.022,
+  roughness: 0.52,
   metalness: 0.02,
-  sheen: 0.28,
-  sheenRoughness: 0.62,
-  sheenColor: new THREE.Color(0x6b503c),
-  envMapIntensity: 0.6,
+  sheen: 0.48,
+  sheenRoughness: 0.48,
+  sheenColor: new THREE.Color(0x946848),
+  envMapIntensity: 0.72,
+  side: THREE.DoubleSide,
 });
+
+/**
+ * Builds sculpted 3D dark-brown hair matched to the portrait:
+ * clear side part on viewer's left, diagonal swept volume across the forehead
+ * toward viewer's right, natural hairline, tapered temples, sideburns & nape.
+ * Coordinates are in `head.glb` local space (midline X = -0.09, crown Y = 3.97).
+ */
+function buildPortraitHair(mat) {
+  const hairGroup = new THREE.Group();
+  hairGroup.name = 'portraitHair';
+
+  // 1. Parametric scalp-to-perimeter base shell hugging head.glb with side-part groove & swept top wave
+  const segU = 72;
+  const segV = 30;
+  const cx = -0.09;
+  const cz = -0.08;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  for (let j = 0; j <= segV; j++) {
+    const v = j / segV; // 0 = crown apex, 1 = hairline / temple / sideburn / nape perimeter
+    for (let i = 0; i <= segU; i++) {
+      const u = i / segU;
+      const az = (u - 0.5) * Math.PI * 2; // 0 = +Z front center, -PI/2 = viewer-left, +PI/2 = viewer-right, +-PI = back
+      const sinA = Math.sin(az);
+      const cosA = Math.cos(az);
+
+      // Perimeter Y profile around the head:
+      // Front forehead (cosA > 0): clear side-part lift on viewer-left (az ~ -0.58), sweeping lower toward viewer-right (az ~ +0.65)
+      // Sides (|az| ~ PI/2): natural temples tapering into sideburns
+      // Back (cosA < 0): clean tapered nape above collar
+      let perimY;
+      if (cosA >= 0) {
+        const frontW = Math.pow(cosA, 0.75);
+        // Side-part notch on viewer's left (sinA ~ -0.52): higher forehead reveal
+        const partNotch = Math.exp(-Math.pow((sinA + 0.52) / 0.28, 2)) * 0.42;
+        // Diagonal sweep dipping gently toward viewer's right brow/temple
+        const rightSweep = THREE.MathUtils.clamp((sinA + 0.35) * 0.36, -0.08, 0.36);
+        const foreheadY = 2.94 + partNotch - rightSweep;
+        const sideY = 1.68;
+        perimY = THREE.MathUtils.lerp(sideY, foreheadY, frontW);
+      } else {
+        const backW = Math.pow(-cosA, 0.85);
+        const sideY = 1.68;
+        const napeY = 0.25;
+        perimY = THREE.MathUtils.lerp(sideY, napeY, backW);
+      }
+
+      // Interpolate elevation from crown apex (v=0) down to perimeter (v=1)
+      const crownY = 4.16;
+      const yBase = THREE.MathUtils.lerp(crownY, perimY, Math.pow(v, 1.18));
+
+      // Cranial ellipsoid radius fitted snugly outside head.glb scalp (X ~ [-1.88, 1.72], Z ~ [-2.05, 2.20])
+      const sinTheta = Math.sin(Math.min(1, v * 0.95) * Math.PI * 0.54);
+      let rx = 1.94 * sinTheta;
+      let rz = (cosA > 0 ? 2.34 : 2.18) * sinTheta;
+
+      // Gently nestle the very perimeter edge onto the forehead/nape without receding behind the skull
+      const edgeTaper = 1 - 0.035 * THREE.MathUtils.smoothstep(v, 0.88, 1.0);
+      rx *= edgeTaper;
+      rz *= edgeTaper;
+
+      let x = cx + sinA * rx;
+      let z = cz + cosA * rz;
+      let y = yBase;
+
+      // Sculpted side-part groove along viewer-left (x ~ -1.02) on upper scalp
+      const partDist = Math.abs(x - (-1.02));
+      const upperMask = THREE.MathUtils.smoothstep(y, 2.75, 3.65);
+      const partGroove = Math.exp(-Math.pow(partDist / 0.22, 2)) * upperMask * 0.14;
+      y -= partGroove;
+
+      // Fuller asymmetric swept top volume rising to the right of the side part
+      const rightVol = THREE.MathUtils.smoothstep(x, -0.95, 0.35) * (1 - THREE.MathUtils.smoothstep(x, 0.95, 1.75));
+      const topVol = THREE.MathUtils.smoothstep(y, 2.7, 3.85) * (0.6 + 0.4 * Math.max(0, cosA));
+      y += rightVol * topVol * 0.26;
+      z += rightVol * topVol * Math.max(0, cosA) * 0.14;
+
+      // Subtle organic layered hair waves so light breaks up across brown strands
+      const wave = (Math.sin(az * 7 + v * 4.5) * 0.032 + Math.cos(az * 13 - v * 6.0) * 0.018) * Math.sin(v * Math.PI);
+      x += sinA * wave;
+      z += cosA * wave;
+      y += wave * 0.55;
+
+      positions.push(x, y, z);
+      uvs.push(u * 2.4, v * 1.4);
+
+      if (j < segV && i < segU) {
+        const a = j * (segU + 1) + i;
+        const b = a + 1;
+        const c = a + (segU + 1);
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+  }
+
+  const baseGeo = new THREE.BufferGeometry();
+  baseGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  baseGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  baseGeo.setIndex(indices);
+  baseGeo.computeVertexNormals();
+  surface(hairGroup, baseGeo, mat);
+
+  // 2. Layered 3D Swept Forehead & Crown Locks (originating at viewer-left side part, sweeping across to viewer-right)
+  const sweptLocks = [
+    // Front diagonal forehead sweep (layered ribbon wave crossing forehead toward viewer's right)
+    [
+      [-1.02, 3.34, 1.56, 0.16, 0.08],
+      [-0.45, 3.30, 1.98, 0.28, 0.11],
+      [0.24, 3.10, 2.10, 0.30, 0.12],
+      [0.92, 2.84, 1.92, 0.26, 0.11],
+      [1.46, 2.52, 1.38, 0.20, 0.10],
+      [1.64, 2.08, 0.72, 0.14, 0.08],
+    ],
+    [
+      [-1.06, 3.56, 1.24, 0.18, 0.10],
+      [-0.36, 3.60, 1.72, 0.32, 0.13],
+      [0.42, 3.40, 1.84, 0.34, 0.14],
+      [1.14, 3.08, 1.58, 0.28, 0.12],
+      [1.62, 2.66, 0.94, 0.20, 0.10],
+    ],
+    [
+      [-1.02, 3.78, 0.76, 0.20, 0.11],
+      [-0.26, 3.90, 1.26, 0.36, 0.14],
+      [0.58, 3.72, 1.36, 0.36, 0.14],
+      [1.30, 3.34, 1.04, 0.28, 0.13],
+      [1.70, 2.84, 0.42, 0.20, 0.11],
+    ],
+    [
+      [-0.96, 3.94, 0.16, 0.22, 0.11],
+      [-0.14, 4.12, 0.62, 0.38, 0.15],
+      [0.72, 3.94, 0.70, 0.36, 0.14],
+      [1.42, 3.50, 0.36, 0.28, 0.13],
+      [1.72, 2.94, -0.24, 0.20, 0.11],
+    ],
+    [
+      [-0.86, 4.00, -0.48, 0.22, 0.11],
+      [-0.04, 4.18, -0.10, 0.38, 0.15],
+      [0.82, 3.98, -0.06, 0.34, 0.14],
+      [1.48, 3.52, -0.36, 0.26, 0.13],
+      [1.68, 2.88, -0.84, 0.19, 0.11],
+    ],
+    // Subtle front-right accent lock dipping gently over right temple
+    [
+      [-0.58, 3.22, 1.92, 0.14, 0.065],
+      [0.06, 3.02, 2.14, 0.22, 0.08],
+      [0.72, 2.74, 2.02, 0.22, 0.08],
+      [1.26, 2.40, 1.56, 0.16, 0.075],
+      [1.54, 1.96, 0.96, 0.11, 0.065],
+    ],
+  ];
+
+  // Viewer-left side locks combing neatly down from the side part along the left temple & sideburn
+  const leftSideLocks = [
+    [
+      [-1.14, 3.42, 1.28, 0.15, 0.11],
+      [-1.58, 3.04, 1.18, 0.22, 0.15],
+      [-1.80, 2.48, 0.98, 0.22, 0.15],
+      [-1.82, 1.88, 0.76, 0.18, 0.13],
+      [-1.72, 1.24, 0.56, 0.11, 0.09],
+    ],
+    [
+      [-1.18, 3.68, 0.64, 0.18, 0.13],
+      [-1.66, 3.24, 0.54, 0.24, 0.16],
+      [-1.86, 2.60, 0.34, 0.24, 0.16],
+      [-1.82, 1.92, 0.18, 0.19, 0.14],
+      [-1.68, 1.26, 0.14, 0.12, 0.10],
+    ],
+    [
+      [-1.14, 3.82, -0.06, 0.18, 0.14],
+      [-1.66, 3.34, -0.18, 0.25, 0.17],
+      [-1.84, 2.64, -0.38, 0.24, 0.16],
+      [-1.76, 1.90, -0.48, 0.20, 0.15],
+    ],
+  ];
+
+  // Viewer-right temple & sideburn tapered locks connecting the sweep down into the right beard
+  const rightSideLocks = [
+    [
+      [1.36, 2.74, 1.24, 0.18, 0.12],
+      [1.64, 2.24, 0.94, 0.20, 0.14],
+      [1.68, 1.68, 0.68, 0.16, 0.12],
+      [1.56, 1.16, 0.52, 0.10, 0.08],
+    ],
+    [
+      [1.46, 2.98, 0.58, 0.20, 0.14],
+      [1.72, 2.38, 0.34, 0.22, 0.15],
+      [1.68, 1.72, 0.16, 0.17, 0.13],
+      [1.54, 1.18, 0.12, 0.11, 0.09],
+    ],
+  ];
+
+  for (const lock of [...sweptLocks, ...leftSideLocks, ...rightSideLocks]) {
+    sculpt(hairGroup, lock, mat, 18);
+  }
+
+  return hairGroup;
+}
 
 Promise.all([
   new Promise((resolve, reject) => loader.load('assets/head.glb', resolve, undefined, reject)),
@@ -475,7 +693,7 @@ Promise.all([
   const headMat = new THREE.MeshPhysicalMaterial({
     map: headMaps.map,
     bumpMap: headMaps.bumpMap,
-    bumpScale: 0.0032,
+    bumpScale: 0.0045,
     roughnessMap: headMaps.roughnessMap,
     roughness: 1.0,
     metalness: 0.0,
@@ -488,11 +706,16 @@ Promise.all([
   model.traverse((o) => {
     if (o.isMesh && o.name === 'LeePerrySmith') {
       const p = o.geometry.attributes.position;
-      // Gently taper lower neck inside the polo collar without creating a harsh pinched seam
+      // Cleanly taper LeePerrySmith's lower bust inside the closed navy polo collar & torso (zero rear/side poke-through)
       for (let i = 0; i < p.count; i++) {
         const y = p.getY(i);
-        const blend = THREE.MathUtils.smoothstep(-y, 1.55, 3.85);
-        p.setXYZ(i, p.getX(i) * (1 - 0.34 * blend), y, p.getZ(i) * (1 - 0.22 * blend));
+        const blend = THREE.MathUtils.smoothstep(-y, 0.85, 2.65);
+        p.setXYZ(
+          i,
+          p.getX(i) * (1 - 0.58 * blend),
+          y,
+          p.getZ(i) * (1 - 0.52 * blend) + 0.42 * blend
+        );
       }
       o.geometry.computeVertexNormals();
       o.material = headMat;
@@ -502,33 +725,38 @@ Promise.all([
   });
 
   new THREE.FileLoader().setResponseType('json').load('assets/eyes.json', (parts) => {
-    for (const part of parts) {
+    // Re-project eye UVs from clean front-facing orthographic (X, Y) coordinates so both eyes
+    // look calmly straight forward (+Z) with zero downward tilt or outward wall-eyed stare
+    const eyeSpecs = [
+      { cx: -0.768, cy: 1.746, w: 0.52, h: 0.172 }, // viewer-left eye (slight natural convergence)
+      { cx: 0.578, cy: 1.746, w: 0.52, h: 0.172 },  // viewer-right eye
+    ];
+    parts.forEach((part, idx) => {
       const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(part.positions, 3));
-      g.setAttribute('uv', new THREE.Float32BufferAttribute(part.uv, 2));
+      const posArr = new Float32Array(part.positions);
+      const spec = eyeSpecs[idx] || { cx: 0, cy: 1.746, w: 0.52, h: 0.172 };
+      const count = posArr.length / 3;
+      const projUv = new Float32Array(count * 2);
+      for (let i = 0; i < count; i++) {
+        const px = posArr[i * 3];
+        const py = posArr[i * 3 + 1];
+        projUv[i * 2] = THREE.MathUtils.clamp((px - spec.cx) / spec.w + 0.5, 0.02, 0.98);
+        projUv[i * 2 + 1] = THREE.MathUtils.clamp((py - spec.cy) / spec.h + 0.5, 0.02, 0.98);
+      }
+      g.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(projUv, 2));
       g.setIndex(part.indices);
       g.computeVertexNormals();
       surface(model, g, eyeMat);
-    }
+    });
     redraw = true;
   });
 
-  loader.load('assets/hair.glb', ({ scene: hairModel }) => {
-    hairModel.traverse((h) => {
-      if (h.isMesh) {
-        h.material = hairMat;
-        h.castShadow = true;
-        h.receiveShadow = true;
-      }
-    });
-    // Seat hair shell snugly on the scalp so the front sweep meets the feathered hairline cleanly
-    hairModel.position.set(0, -0.06, 0.03);
-    model.add(hairModel);
-    redraw = true;
-  });
+  // Sculpted 3D dark-brown swept side-parted hair matching the portrait
+  model.add(buildPortraitHair(hairMat));
 
   model.scale.setScalar(0.053);
-  model.position.set(0.004, 1.258, -0.048);
+  model.position.set(0.004, 1.238, -0.044);
   person.add(model);
   redraw = true;
 });
