@@ -986,6 +986,11 @@ const portraitFill = new THREE.PointLight(0xfff4e6, 1.12, 4.5, 1.5);
 portraitFill.position.set(-1.35, 1.65, 1.15);
 scene.add(portraitFill);
 
+// Soft warm ceiling downlight near the front-wall entrance glass door & room-name sign
+const entranceLight = new THREE.PointLight(0xffeed6, 1.15, 5.8, 1.5);
+entranceLight.position.set(1.35, 2.48, 2.35);
+scene.add(entranceLight);
+
 // Subtle cool dusk skylight entering from the floor-to-ceiling back windows
 const duskWindowLight = new THREE.DirectionalLight(0x88b4e6, 0.45);
 duskWindowLight.position.set(0.8, 2.1, -4.8);
@@ -1003,6 +1008,7 @@ const refAspect = 1280 / 960;
 
 const names = {
   photo: 'Photo Angle',
+  entrance: 'Entrance Door',
   quarter: '3/4 Room',
   side: 'Window Side',
   rear: 'Rear View',
@@ -1012,6 +1018,7 @@ const names = {
 
 const presets = {
   photo: [vec([1.15, 1.78, 3.16]), vec([-0.62, 1.02, -0.45]), 58],
+  entrance: [vec([0.45, 1.56, 0.35]), vec([1.42, 1.32, 3.40]), 48],
   quarter: [vec([3.12, 2.28, 2.88]), vec([-0.78, 0.94, -0.32]), 48],
   side: [vec([2.42, 1.72, -2.82]), vec([-1.12, 0.98, 0.55]), 52],
   rear: [vec([-2.95, 1.80, 2.78]), vec([1.15, 1.18, -0.15]), 54],
@@ -1050,6 +1057,7 @@ btnLight.onclick = () => {
   ceilingLight.color.setHex(warm ? 0xffebd0 : 0xeef6ff);
   fillLight.color.setHex(warm ? 0xffe9cc : 0xecf4ff);
   portraitFill.color.setHex(warm ? 0xfff4e6 : 0xf0f6ff);
+  entranceLight.color.setHex(warm ? 0xffeed6 : 0xecf4ff);
   diffuserMat.emissive.setHex(warm ? 0xfff1d6 : 0xe8f3ff);
   ceilingGlowMat.emissive.setHex(warm ? 0xffe9c2 : 0xdcecff);
   document.querySelector('#lightstate').textContent = warm ? 'Warm' : 'Daylight';

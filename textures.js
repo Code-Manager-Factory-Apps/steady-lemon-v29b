@@ -2219,3 +2219,72 @@ export function createLaptopScreenTexture(variant = 0) {
   tex.needsUpdate = true;
   return tex;
 }
+
+/**
+ * Crisp architectural room-name plaque texture reading "MEETING ROOM"
+ * for mounting beside the front-wall entrance glass door.
+ */
+export function createRoomSignTexture(aniso = 8) {
+  const w = 1024;
+  const h = 320;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+
+  // Subtle matte charcoal anodized aluminum background
+  const bg = ctx.createLinearGradient(0, 0, w, h);
+  bg.addColorStop(0, '#232830');
+  bg.addColorStop(0.5, '#1d2229');
+  bg.addColorStop(1, '#181c22');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Fine horizontal brushed-metal sheen lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.025)';
+  ctx.lineWidth = 1;
+  for (let y = 4; y < h; y += 6) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  // Subtle inner satin hairline frame
+  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(14, 14, w - 28, h - 28);
+
+  // Crisp brand-blue architectural accent bar on the left
+  ctx.fillStyle = '#1b9bd7';
+  ctx.fillRect(46, 74, 14, h - 148);
+
+  // High-contrast sans-serif "MEETING ROOM" lettering with refined tracking
+  ctx.fillStyle = '#f4f6f9';
+  ctx.font = '600 84px "Inter", "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+
+  const label = 'MEETING ROOM';
+  const letterSpacing = 7;
+  let totalW = 0;
+  for (let i = 0; i < label.length; i++) {
+    totalW += ctx.measureText(label[i]).width + (i < label.length - 1 ? letterSpacing : 0);
+  }
+  const availLeft = 88;
+  const availRight = w - 48;
+  let curX = availLeft + Math.max(0, (availRight - availLeft - totalW) / 2);
+  const midY = h / 2 + 3;
+
+  for (let i = 0; i < label.length; i++) {
+    const ch = label[i];
+    ctx.fillText(ch, curX, midY);
+    curX += ctx.measureText(ch).width + letterSpacing;
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = aniso;
+  tex.needsUpdate = true;
+  return tex;
+}

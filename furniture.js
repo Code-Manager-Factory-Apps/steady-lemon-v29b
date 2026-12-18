@@ -731,9 +731,9 @@ export function buildFurniture(scene, _loader, _onUpdate, maxAnisotropy = 8) {
   }
 
   // =========================================================================
-  // 5. POTTED GREEN PLANTS (Left Corner Near Glass Door + Foreground Corners)
+  // 5. POTTED GREEN PLANTS (Left Corner Near Window/Blind + Foreground Corners)
   // =========================================================================
-  // Potted plant in left corner near the glass door
+  // Potted plant in left corner beside the window & white roller blind
   const cornerPlantLeft = buildPottedPlant({ potRadius: 0.15, potHeight: 0.26, scale: 1.08, leafCount: 28, potColor: 0x6b3e26 });
   cornerPlantLeft.position.set(-3.32, 0, 2.86);
   furnGroup.add(cornerPlantLeft);
@@ -743,13 +743,13 @@ export function buildFurniture(scene, _loader, _onUpdate, maxAnisotropy = 8) {
   farLeftPlant.position.set(-3.18, 0, -2.98);
   furnGroup.add(farLeftPlant);
 
-  // Large leafy foreground plants (bottom-left and bottom-right corners, framing wide shot)
+  // Large leafy foreground plants (bottom-left and front-right corner beside entrance door)
   const fgLeftPlant = buildPottedPlant({ potRadius: 0.19, potHeight: 0.34, scale: 1.32, leafCount: 24, potColor: 0x34383d });
   fgLeftPlant.position.set(-2.55, 0, 3.05);
   furnGroup.add(fgLeftPlant);
 
   const fgRightPlant = buildPottedPlant({ potRadius: 0.19, potHeight: 0.34, scale: 1.36, leafCount: 26, potColor: 0x34383d });
-  fgRightPlant.position.set(2.55, 0, 3.05);
+  fgRightPlant.position.set(3.16, 0, 2.98);
   furnGroup.add(fgRightPlant);
 
   // Ensure all furniture, chairs, laptops, props & plants cast soft interior shadows

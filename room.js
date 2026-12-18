@@ -9,6 +9,7 @@ import {
   createDuskExteriorTexture,
   createDuskBuildingFacadeTexture,
   createLinearAOTexture,
+  createRoomSignTexture,
 } from './textures.js';
 
 export const ROOM_DIMS = { w: 7.4, d: 6.8, h: 2.95 };
@@ -263,6 +264,7 @@ export function buildRoom(scene, maxAnisotropy = 8, onUpdate = null) {
   const artTex = createAbstractWallArtTexture(maxAnisotropy, onUpdate);
   const duskTex = createDuskExteriorTexture(maxAnisotropy);
   const aoTex = createLinearAOTexture(0.24);
+  const roomSignTex = createRoomSignTexture(maxAnisotropy);
 
   // --- Materials ---
   const leftWallMat = new THREE.MeshStandardMaterial({
@@ -349,14 +351,14 @@ export function buildRoom(scene, maxAnisotropy = 8, onUpdate = null) {
     roomGroup.add(strip);
   }
 
-  // --- 2. Left Wall (Grey Wall + Glass Door with White Blind + Split AC + Wood Accent Strip) ---
+  // --- 2. Left Wall (Grey Wall + Plain Tall Window with White Roller Blind + Split AC + Wood Accent Strip) ---
   const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(d, h), leftWallMat);
   leftWall.position.set(-hw, h / 2, 0);
   leftWall.rotation.y = Math.PI / 2;
   leftWall.receiveShadow = true;
   roomGroup.add(leftWall);
 
-  // Left skirting baseboard
+  // Left skirting baseboard (continuous along wall beneath the window)
   const leftSkirt = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.11, d), skirtMat);
   leftSkirt.position.set(-hw + 0.012, 0.055, 0);
   leftSkirt.receiveShadow = true;
@@ -369,45 +371,84 @@ export function buildRoom(scene, maxAnisotropy = 8, onUpdate = null) {
   woodAccent.receiveShadow = true;
   roomGroup.add(woodAccent);
 
-  // Dark-framed glass door/partition with cream/white lowered blind on near-left wall
-  const doorGroup = new THREE.Group();
-  doorGroup.position.set(-hw + 0.025, 0, 1.98);
-  roomGroup.add(doorGroup);
+  // Plain tall window with lowered white roller blind on near-left wall behind the seated man (NOT a door)
+  const leftWindowGroup = new THREE.Group();
+  leftWindowGroup.name = 'leftWallWindowBlind';
+  leftWindowGroup.position.set(-hw + 0.016, 0, 1.98);
+  roomGroup.add(leftWindowGroup);
 
-  const doorW = 1.48;
-  const doorH = 2.38;
-  const frameT = 0.075;
+  const winLeftW = 1.42;
+  const winSillY = 0.78;
+  const winTopY = 2.36;
+  const winLeftH = winTopY - winSillY;
+  const winMidY = (winSillY + winTopY) / 2;
 
-  // Outer black aluminum frame
-  const topFrame = new THREE.Mesh(new THREE.BoxGeometry(0.06, frameT, doorW), blackMetalMat);
-  topFrame.position.set(0, doorH - frameT / 2, 0);
-  doorGroup.add(topFrame);
+  const winTrimMat = new THREE.MeshStandardMaterial({ color: 0xdedcd6, roughness: 0.68, metalness: 0.02 });
+  const winWhiteBlindMat = new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.84, metalness: 0.0 });
+  const winRollerHardwareMat = new THREE.MeshStandardMaterial({ color: 0xd9d8d3, roughness: 0.38, metalness: 0.28 });
+  const winRecessGlassMat = new THREE.MeshStandardMaterial({ color: 0x8ea0b2, roughness: 0.22, metalness: 0.05 });
+
+  // Subtle slim painted window recess & light perimeter trim
+  const winBacking = new THREE.Mesh(new THREE.BoxGeometry(0.012, winLeftH, winLeftW), winRecessGlassMat);
+  winBacking.position.set(-0.004, winMidY, 0);
+  leftWindowGroup.add(winBacking);
+
+  const trimT = 0.028;
+  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(0.036, trimT, winLeftW + trimT * 2), winTrimMat);
+  topTrim.position.set(0.008, winTopY + trimT / 2, 0);
+  topTrim.receiveShadow = true;
+  leftWindowGroup.add(topTrim);
 
   for (const side of [-1, 1]) {
-    const stile = new THREE.Mesh(new THREE.BoxGeometry(0.06, doorH, frameT), blackMetalMat);
-    stile.position.set(0, doorH / 2, side * (doorW / 2 - frameT / 2));
-    doorGroup.add(stile);
+    const sideTrim = new THREE.Mesh(new THREE.BoxGeometry(0.036, winLeftH, trimT), winTrimMat);
+    sideTrim.position.set(0.008, winMidY, side * (winLeftW / 2 + trimT / 2));
+    sideTrim.receiveShadow = true;
+    leftWindowGroup.add(sideTrim);
   }
 
-  // Dark glazed sidelights visible around the white blind
-  const darkGlassMat = new THREE.MeshPhysicalMaterial({
-    color: 0x1a2028,
-    roughness: 0.14,
-    metalness: 0.1,
-    clearcoat: 0.9,
-  });
-  const glassBack = new THREE.Mesh(new THREE.BoxGeometry(0.018, doorH - frameT, doorW - frameT * 2), darkGlassMat);
-  glassBack.position.set(-0.01, (doorH - frameT) / 2, 0);
-  doorGroup.add(glassBack);
+  // Painted window sill ledge (clearly marking this as a wall window above wall + baseboard)
+  const winSill = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.032, winLeftW + 0.12), winTrimMat);
+  winSill.position.set(0.026, winSillY - 0.016, 0);
+  winSill.castShadow = true;
+  winSill.receiveShadow = true;
+  leftWindowGroup.add(winSill);
 
-  // White/cream blind panel covering the center of the glass door
-  const blindDoorMat = new THREE.MeshStandardMaterial({ color: 0xe9e4d6, roughness: 0.78 });
-  const doorBlind = new THREE.Mesh(new THREE.BoxGeometry(0.022, doorH - 0.14, doorW - 0.34), blindDoorMat);
-  doorBlind.position.set(0.016, (doorH - 0.12) / 2, 0.03);
-  doorBlind.receiveShadow = true;
-  doorGroup.add(doorBlind);
+  // White roller blind cassette at top of window
+  const leftBlindRoller = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.028, 0.028, winLeftW - 0.02, 16),
+    winRollerHardwareMat
+  );
+  leftBlindRoller.rotation.x = Math.PI / 2;
+  leftBlindRoller.position.set(0.026, winTopY - 0.028, 0);
+  leftBlindRoller.castShadow = true;
+  leftWindowGroup.add(leftBlindRoller);
 
-  // Split AC unit mounted above the glass door
+  // Lowered white roller blind fabric sheet
+  const leftBlindDrop = winLeftH - 0.07;
+  const leftBlindSheet = new THREE.Mesh(
+    new THREE.BoxGeometry(0.010, leftBlindDrop, winLeftW - 0.04),
+    winWhiteBlindMat
+  );
+  leftBlindSheet.position.set(0.026, winTopY - 0.032 - leftBlindDrop / 2, 0);
+  leftBlindSheet.castShadow = true;
+  leftBlindSheet.receiveShadow = true;
+  leftWindowGroup.add(leftBlindSheet);
+
+  // Slim bottom weighted hem bar on the white blind
+  const leftBlindHem = new THREE.Mesh(
+    new THREE.BoxGeometry(0.016, 0.022, winLeftW - 0.036),
+    winRollerHardwareMat
+  );
+  leftBlindHem.position.set(0.026, winTopY - 0.032 - leftBlindDrop, 0);
+  leftBlindHem.castShadow = true;
+  leftWindowGroup.add(leftBlindHem);
+
+  // Delicate vertical roller-blind pull chain on the near edge
+  const pullChain = new THREE.Mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 1.05, 8), winRollerHardwareMat);
+  pullChain.position.set(0.032, winTopY - 0.56, winLeftW / 2 - 0.03);
+  leftWindowGroup.add(pullChain);
+
+  // Split AC unit mounted above the left window
   const splitAC = buildSplitACUnit();
   splitAC.position.set(-hw + 0.13, 2.61, 1.98);
   splitAC.rotation.y = Math.PI / 2;
@@ -444,12 +485,253 @@ export function buildRoom(scene, maxAnisotropy = 8, onUpdate = null) {
   artCanvas.receiveShadow = true;
   roomGroup.add(artCanvas);
 
-  // --- 4. Front Wall (FrontSide facing -Z so outside cameras look right through it) ---
-  const frontWall = new THREE.Mesh(new THREE.PlaneGeometry(w, h), lightWallMat);
-  frontWall.position.set(0, h / 2, hd);
-  frontWall.rotation.y = Math.PI;
-  frontWall.receiveShadow = true;
-  roomGroup.add(frontWall);
+  // --- 4. Front Wall (Entrance Corner: Cutout + Transparent Glass Door + Corridor Recess + "MEETING ROOM" Sign) ---
+  // All front wall planes use FrontSide facing -Z so outside cameras still look right through them.
+  const entDoorCX = 1.78;
+  const entDoorW = 1.12;
+  const entDoorH = 2.28;
+  const entX0 = entDoorCX - entDoorW / 2; // 1.22
+  const entX1 = entDoorCX + entDoorW / 2; // 2.34
+
+  // Left solid front-wall segment (from -hw to doorway left edge)
+  const frontLeftW = entX0 - (-hw);
+  const frontWallLeft = new THREE.Mesh(new THREE.PlaneGeometry(frontLeftW, h), lightWallMat);
+  frontWallLeft.position.set(-hw + frontLeftW / 2, h / 2, hd);
+  frontWallLeft.rotation.y = Math.PI;
+  frontWallLeft.receiveShadow = true;
+  roomGroup.add(frontWallLeft);
+
+  // Right solid front-wall segment (from doorway right edge to +hw)
+  const frontRightW = hw - entX1;
+  const frontWallRight = new THREE.Mesh(new THREE.PlaneGeometry(frontRightW, h), lightWallMat);
+  frontWallRight.position.set(entX1 + frontRightW / 2, h / 2, hd);
+  frontWallRight.rotation.y = Math.PI;
+  frontWallRight.receiveShadow = true;
+  roomGroup.add(frontWallRight);
+
+  // Header wall segment above the entrance doorway
+  const frontHeaderH = h - entDoorH;
+  const frontWallHeader = new THREE.Mesh(new THREE.PlaneGeometry(entDoorW, frontHeaderH), lightWallMat);
+  frontWallHeader.position.set(entDoorCX, entDoorH + frontHeaderH / 2, hd);
+  frontWallHeader.rotation.y = Math.PI;
+  frontWallHeader.receiveShadow = true;
+  roomGroup.add(frontWallHeader);
+
+  // Front-wall skirting baseboards interrupted cleanly at the doorway opening
+  const frontSkirtLeft = new THREE.Mesh(new THREE.BoxGeometry(frontLeftW, 0.11, 0.024), skirtMat);
+  frontSkirtLeft.position.set(-hw + frontLeftW / 2, 0.055, hd - 0.012);
+  frontSkirtLeft.receiveShadow = true;
+  roomGroup.add(frontSkirtLeft);
+
+  const frontSkirtRight = new THREE.Mesh(new THREE.BoxGeometry(frontRightW, 0.11, 0.024), skirtMat);
+  frontSkirtRight.position.set(entX1 + frontRightW / 2, 0.055, hd - 0.012);
+  frontSkirtRight.receiveShadow = true;
+  roomGroup.add(frontSkirtRight);
+
+  // Entrance Glass Door + Shallow Doorway Recess / Office Corridor Vestibule
+  const entranceGroup = new THREE.Group();
+  entranceGroup.name = 'entranceGlassDoor';
+  entranceGroup.position.set(entDoorCX, 0, hd);
+  roomGroup.add(entranceGroup);
+
+  const revealDepth = 0.14;
+  const corrDepth = 1.35;
+  const corrW = 2.55;
+  const corrH = 2.82;
+
+  const jambRevealMat = new THREE.MeshStandardMaterial({ color: 0x22262c, roughness: 0.45, metalness: 0.35 });
+  const corrWallMat = new THREE.MeshStandardMaterial({ color: 0x525863, roughness: 0.86, metalness: 0.02, side: THREE.FrontSide });
+  const corrDadoMat = new THREE.MeshStandardMaterial({ color: 0x383d46, roughness: 0.82, metalness: 0.04, side: THREE.FrontSide });
+  const corrFloorMat = new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.68, metalness: 0.05, side: THREE.FrontSide });
+  const corrCeilMat = new THREE.MeshStandardMaterial({ color: 0x454b54, roughness: 0.9, side: THREE.FrontSide });
+
+  // Doorway wall-thickness reveal jambs (left, right, head)
+  for (const side of [-1, 1]) {
+    const jamb = new THREE.Mesh(new THREE.BoxGeometry(0.03, entDoorH, revealDepth), jambRevealMat);
+    jamb.position.set(side * (entDoorW / 2 - 0.015), entDoorH / 2, revealDepth / 2);
+    entranceGroup.add(jamb);
+  }
+  const headJamb = new THREE.Mesh(new THREE.BoxGeometry(entDoorW, 0.03, revealDepth), jambRevealMat);
+  headJamb.position.set(0, entDoorH - 0.015, revealDepth / 2);
+  entranceGroup.add(headJamb);
+
+  // Corridor vestibule behind the glass door (inward-facing FrontSide planes for true architectural depth)
+  const corrFloor = new THREE.Mesh(new THREE.PlaneGeometry(corrW, corrDepth), corrFloorMat);
+  corrFloor.rotation.x = -Math.PI / 2;
+  corrFloor.position.set(0, 0.002, revealDepth + corrDepth / 2);
+  entranceGroup.add(corrFloor);
+
+  const corrCeil = new THREE.Mesh(new THREE.PlaneGeometry(corrW, corrDepth), corrCeilMat);
+  corrCeil.rotation.x = Math.PI / 2;
+  corrCeil.position.set(0, corrH, revealDepth + corrDepth / 2);
+  entranceGroup.add(corrCeil);
+
+  const corrBackWall = new THREE.Mesh(new THREE.PlaneGeometry(corrW, corrH), corrWallMat);
+  corrBackWall.rotation.y = Math.PI;
+  corrBackWall.position.set(0, corrH / 2, revealDepth + corrDepth);
+  entranceGroup.add(corrBackWall);
+
+  // Lower architectural wainscoting band & subtle vertical wood strip in corridor for clear depth cues
+  const corrDado = new THREE.Mesh(new THREE.PlaneGeometry(corrW, 0.96), corrDadoMat);
+  corrDado.rotation.y = Math.PI;
+  corrDado.position.set(0, 0.48, revealDepth + corrDepth - 0.004);
+  entranceGroup.add(corrDado);
+
+  const corrAccent = new THREE.Mesh(new THREE.BoxGeometry(0.24, corrH, 0.03), walnutMat);
+  corrAccent.position.set(0.55, corrH / 2, revealDepth + corrDepth - 0.018);
+  entranceGroup.add(corrAccent);
+
+  // Soft recessed ceiling light strip in the exterior corridor so the hallway reads softly lit through the glass
+  const corrLightBarMat = new THREE.MeshStandardMaterial({
+    color: 0xfff5e4,
+    emissive: 0xffe6be,
+    emissiveIntensity: 1.35,
+    roughness: 0.3,
+  });
+  const corrLightBar = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.09), corrLightBarMat);
+  corrLightBar.rotation.x = Math.PI / 2;
+  corrLightBar.position.set(0, corrH - 0.01, revealDepth + 0.65);
+  entranceGroup.add(corrLightBar);
+
+  for (const side of [-1, 1]) {
+    const corrSide = new THREE.Mesh(new THREE.PlaneGeometry(corrDepth, corrH), corrWallMat);
+    corrSide.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+    corrSide.position.set(side * (corrW / 2), corrH / 2, revealDepth + corrDepth / 2);
+    entranceGroup.add(corrSide);
+  }
+
+  // Outer slim dark aluminum door frame
+  const entFrameT = 0.050;
+  const entFrameD = 0.072;
+  const entTopFrame = new THREE.Mesh(new THREE.BoxGeometry(entDoorW, entFrameT, entFrameD), blackMetalMat);
+  entTopFrame.position.set(0, entDoorH - entFrameT / 2, 0.018);
+  entTopFrame.castShadow = true;
+  entranceGroup.add(entTopFrame);
+
+  for (const side of [-1, 1]) {
+    const entStile = new THREE.Mesh(new THREE.BoxGeometry(entFrameT, entDoorH, entFrameD), blackMetalMat);
+    entStile.position.set(side * (entDoorW / 2 - entFrameT / 2), entDoorH / 2, 0.018);
+    entStile.castShadow = true;
+    entranceGroup.add(entStile);
+  }
+
+  // Low-profile brushed dark metallic threshold strip at floor
+  const thresholdMat = new THREE.MeshStandardMaterial({ color: 0x3a3f47, roughness: 0.34, metalness: 0.68 });
+  const threshold = new THREE.Mesh(new THREE.BoxGeometry(entDoorW, 0.015, 0.13), thresholdMat);
+  threshold.position.set(0, 0.0075, 0.045);
+  threshold.receiveShadow = true;
+  entranceGroup.add(threshold);
+
+  // Operable transparent glass door leaf inset inside the outer frame
+  const leafW = entDoorW - entFrameT * 2 - 0.014;
+  const leafH = entDoorH - entFrameT - 0.020;
+  const leafRailT = 0.034;
+  const leafBottomT = 0.056;
+  const leafD = 0.038;
+  const leafZ = 0.026;
+
+  // Slim dark door-leaf perimeter rails & stiles
+  const leafTop = new THREE.Mesh(new THREE.BoxGeometry(leafW, leafRailT, leafD), blackMetalMat);
+  leafTop.position.set(0, leafH - leafRailT / 2 + 0.012, leafZ);
+  entranceGroup.add(leafTop);
+
+  const leafBot = new THREE.Mesh(new THREE.BoxGeometry(leafW, leafBottomT, leafD), blackMetalMat);
+  leafBot.position.set(0, leafBottomT / 2 + 0.012, leafZ);
+  entranceGroup.add(leafBot);
+
+  for (const side of [-1, 1]) {
+    const leafStile = new THREE.Mesh(new THREE.BoxGeometry(leafRailT, leafH, leafD), blackMetalMat);
+    leafStile.position.set(side * (leafW / 2 - leafRailT / 2), leafH / 2 + 0.012, leafZ);
+    entranceGroup.add(leafStile);
+  }
+
+  // Clear transparent glass pane (mostly transparent with only a realistic faint sheen)
+  const entGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe6f4fb,
+    roughness: 0.05,
+    metalness: 0.04,
+    transparent: true,
+    opacity: 0.14,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 0.68,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const entGlassPane = new THREE.Mesh(
+    new THREE.PlaneGeometry(leafW - leafRailT * 2, leafH - leafRailT - leafBottomT),
+    entGlassMat
+  );
+  entGlassPane.position.set(0, leafBottomT + 0.012 + (leafH - leafRailT - leafBottomT) / 2, leafZ);
+  entranceGroup.add(entGlassPane);
+
+  // Subtle architectural brushed stainless-steel vertical pull handle (interior & exterior sides)
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0xd6dbe2, roughness: 0.22, metalness: 0.86 });
+  const handleX = -leafW / 2 + 0.11;
+  const handleY = 1.08;
+  const handleLen = 0.62;
+  for (const sideZ of [-1, 1]) {
+    const barZ = leafZ + sideZ * 0.062;
+    const pullBar = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, handleLen, 16), handleMat);
+    pullBar.position.set(handleX, handleY, barZ);
+    pullBar.castShadow = true;
+    entranceGroup.add(pullBar);
+
+    for (const endY of [-0.22, 0.22]) {
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 10), handleMat);
+      cap.position.set(handleX, handleY + Math.sign(endY) * (handleLen / 2), barZ);
+      entranceGroup.add(cap);
+
+      const standoff = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.058, 12), handleMat);
+      standoff.rotation.x = Math.PI / 2;
+      standoff.position.set(handleX, handleY + endY, leafZ + sideZ * 0.032);
+      entranceGroup.add(standoff);
+    }
+  }
+
+  // Two slim metallic hinge barrels on the +X hinge stile
+  for (const hy of [0.36, 1.92]) {
+    const hinge = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.085, 12), handleMat);
+    hinge.position.set(leafW / 2 + 0.004, hy, leafZ - 0.016);
+    entranceGroup.add(hinge);
+  }
+
+  // --- Room-Name Sign Plaque ("MEETING ROOM") Mounted Beside the Entrance Glass Door ---
+  const roomSignGroup = new THREE.Group();
+  roomSignGroup.name = 'meetingRoomSign';
+  // Positioned at eye height (~1.60 m) to the right of the door when viewed from inside the room, clear of the frame
+  roomSignGroup.position.set(0.72, 1.60, hd - 0.012);
+  roomGroup.add(roomSignGroup);
+
+  const signW = 0.52;
+  const signH = 0.165;
+  const signBackMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.36, metalness: 0.45 });
+  const signBack = new THREE.Mesh(new RoundedBoxGeometry(signW + 0.012, signH + 0.012, 0.016, 2, 0.004), signBackMat);
+  signBack.castShadow = true;
+  signBack.receiveShadow = true;
+  roomSignGroup.add(signBack);
+
+  const signFaceMat = new THREE.MeshStandardMaterial({
+    map: roomSignTex,
+    roughness: 0.34,
+    metalness: 0.18,
+    envMapIntensity: 0.45,
+  });
+  // Faces -Z (into the room) with rotation.y = Math.PI so text is right-reading from inside the room
+  const signFace = new THREE.Mesh(new THREE.PlaneGeometry(signW, signH), signFaceMat);
+  signFace.rotation.y = Math.PI;
+  signFace.position.z = -0.0085;
+  roomSignGroup.add(signFace);
+
+  // Four tiny brushed-steel architectural corner standoffs
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.006, 10), handleMat);
+      pin.rotation.x = Math.PI / 2;
+      pin.position.set(sx * (signW / 2 - 0.018), sy * (signH / 2 - 0.018), -0.010);
+      roomSignGroup.add(pin);
+    }
+  }
 
   // --- 5. Back Wall: Solid Left Return + Floor-to-Ceiling Dark-Framed Windows & Grey Roller Blinds ---
   const winStartX = -2.35;
