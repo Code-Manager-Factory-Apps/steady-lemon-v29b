@@ -734,10 +734,121 @@ for (const side of [-1, 1]) {
 // 3. Sculpted dark-brown swept hair volume matching the portrait
 headGroup.add(buildPortraitHair(hairMat));
 
+/**
+ * Closes interior boundary holes (left eye, right eye, mouth slit) in the MediaPipe 468-vertex
+ * face mesh with centroid-fan triangles using interpolated photo UVs so no cranium slits show through.
+ */
+function fillFaceInteriorHoles(geometry) {
+  const posAttr = geometry.getAttribute('position');
+  const uvAttr = geometry.getAttribute('uv');
+  const indexAttr = geometry.getIndex();
+  if (!posAttr || !uvAttr || !indexAttr) return;
+
+  const idxArr = Array.from(indexAttr.array);
+  const edgeCounts = new Map();
+  const addEdge = (u, v) => {
+    const a = Math.min(u, v);
+    const b = Math.max(u, v);
+    const key = `${a}_${b}`;
+    edgeCounts.set(key, (edgeCounts.get(key) || 0) + 1);
+  };
+  for (let i = 0; i < idxArr.length; i += 3) {
+    addEdge(idxArr[i], idxArr[i + 1]);
+    addEdge(idxArr[i + 1], idxArr[i + 2]);
+    addEdge(idxArr[i + 2], idxArr[i]);
+  }
+
+  const adj = new Map();
+  for (const [key, count] of edgeCounts.entries()) {
+    if (count !== 1) continue;
+    const [a, b] = key.split('_').map(Number);
+    if (!adj.has(a)) adj.set(a, []);
+    if (!adj.has(b)) adj.set(b, []);
+    adj.get(a).push(b);
+    adj.get(b).push(a);
+  }
+
+  const visited = new Set();
+  const interiorLoops = [];
+  for (const start of adj.keys()) {
+    if (visited.has(start)) continue;
+    const loop = [];
+    let cur = start;
+    let prev = -1;
+    while (!visited.has(cur)) {
+      visited.add(cur);
+      loop.push(cur);
+      const nexts = (adj.get(cur) || []).filter((n) => n !== prev);
+      if (nexts.length === 0) break;
+      prev = cur;
+      cur = nexts[0];
+    }
+    if (loop.length > 2 && loop.length < 30) {
+      interiorLoops.push(loop);
+    }
+  }
+
+  if (interiorLoops.length === 0) return;
+
+  const positions = Array.from(posAttr.array);
+  const uvs = Array.from(uvAttr.array);
+  const indices = idxArr.slice();
+
+  for (const loop of interiorLoops) {
+    let cx = 0;
+    let cy = 0;
+    let cz = 0;
+    let cu = 0;
+    let cv = 0;
+    for (const vi of loop) {
+      cx += posAttr.getX(vi);
+      cy += posAttr.getY(vi);
+      cz += posAttr.getZ(vi);
+      cu += uvAttr.getX(vi);
+      cv += uvAttr.getY(vi);
+    }
+    const n = loop.length;
+    cx /= n;
+    cy /= n;
+    cz /= n;
+    cu /= n;
+    cv /= n;
+
+    const centerIdx = positions.length / 3;
+    positions.push(cx, cy, cz);
+    uvs.push(cu, cv);
+
+    for (let i = 0; i < n; i++) {
+      let a = loop[i];
+      let b = loop[(i + 1) % n];
+      const ax = posAttr.getX(a) - cx;
+      const ay = posAttr.getY(a) - cy;
+      const bx = posAttr.getX(b) - cx;
+      const by = posAttr.getY(b) - cy;
+      // Ensure outward (+Z) triangle winding
+      if (ax * by - ay * bx < 0) {
+        const tmp = a;
+        a = b;
+        b = tmp;
+      }
+      indices.push(centerIdx, a, b);
+    }
+  }
+
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+}
+
 // 4. Load the real photo-UV-mapped MediaPipe 468-vertex face mesh (assets/portrait-face.glb)
 loader.load('assets/portrait-face.glb', ({ scene: faceScene }) => {
   faceScene.traverse((o) => {
     if (o.isMesh) {
+      fillFaceInteriorHoles(o.geometry);
+      o.geometry.computeVertexNormals();
+      if (o.geometry.attributes.normal) {
+        o.geometry.attributes.normal.needsUpdate = true;
+      }
       const oldMat = o.material;
       const map = oldMat && oldMat.map ? oldMat.map : null;
       if (map) {
@@ -747,16 +858,16 @@ loader.load('assets/portrait-face.glb', ({ scene: faceScene }) => {
       }
       o.material = new THREE.MeshPhysicalMaterial({
         map,
-        roughness: 0.64,
+        roughness: 0.72,
         metalness: 0.0,
-        sheen: 0.10,
-        sheenRoughness: 0.78,
+        sheen: 0.08,
+        sheenRoughness: 0.80,
         sheenColor: new THREE.Color(0xedd0be),
-        envMapIntensity: 0.38,
+        envMapIntensity: 0.32,
         side: THREE.DoubleSide,
       });
       o.castShadow = true;
-      o.receiveShadow = true;
+      o.receiveShadow = false;
     }
   });
   faceScene.name = 'portraitFaceMesh';
@@ -824,7 +935,7 @@ const names = {
 };
 
 const presets = {
-  photo: [vec([0.28, 1.88, 3.12]), vec([-0.38, 1.02, -0.78]), 54],
+  photo: [vec([1.15, 1.78, 3.16]), vec([-0.62, 1.02, -0.45]), 58],
   quarter: [vec([3.12, 2.28, 2.88]), vec([-0.78, 0.94, -0.32]), 48],
   side: [vec([2.42, 1.72, -2.82]), vec([-1.12, 0.98, 0.55]), 52],
   rear: [vec([-2.82, 1.82, 2.72]), vec([0.48, 1.04, -1.18]), 52],
